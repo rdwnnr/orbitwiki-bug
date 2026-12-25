@@ -1,0 +1,8 @@
+{
+  "name": "Remix OrbitWiki Bugis",
+  "description": "Kantor virtual stasiun luar angkasa pixel art GBA untuk menerjemahkan MediaWiki di translatewiki.net (utama Bahasa Bugis / bug) dengan karakter Anomali glitch tiap 5 menit dan studio edit tampilan live.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

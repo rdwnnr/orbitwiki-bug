@@ -1,0 +1,663 @@
+{
+  "entities": {
+    "UserPublic": {
+      "title": "UserPublic",
+      "description": "Profil publik penerjemah dan ringkasan poin terverifikasi tanpa PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID pengguna Firebase Auth.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nama tampilan kontributor.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "URL foto profil opsional.",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "description": "Peran akun.",
+          "enum": ["user", "admin"]
+        },
+        "approvedPoints": {
+          "type": "number",
+          "description": "Total poin terjemahan yang sudah disetujui admin."
+        },
+        "approvedCount": {
+          "type": "number",
+          "description": "Jumlah terjemahan yang disetujui admin."
+        },
+        "isOnline": {
+          "type": "boolean",
+          "description": "Status login aktif pengguna (true saat online, false saat logout/keluar)."
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server terakhir pengguna aktif/login/logout."
+        },
+        "isBlocked": {
+          "type": "boolean",
+          "description": "Status blokir oleh atmin (mode inspeksi saja jika true)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat profil dibuat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu server saat profil diperbarui."
+        }
+      },
+      "required": ["uid", "displayName", "photoUrl", "role", "approvedPoints", "approvedCount", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Informasi pribadi (PII) pengguna yang terisolasi.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Kiriman terjemahan (draf atau dikirim ke translatewiki.net) yang menunggu tinjauan admin untuk perolehan poin.",
+      "type": "object",
+      "properties": {
+        "submissionId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "campaignId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "langCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16
+        },
+        "groupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "messageKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "sourceText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "translatedText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "translateUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["draft", "translatewiki"]
+        },
+        "fromAnomaly": {
+          "type": "boolean"
+        },
+        "suggestedPoints": {
+          "type": "number"
+        },
+        "awardedPoints": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "submissionId",
+        "userId",
+        "displayName",
+        "campaignId",
+        "langCode",
+        "groupId",
+        "messageKey",
+        "sourceText",
+        "translatedText",
+        "translateUrl",
+        "channel",
+        "fromAnomaly",
+        "suggestedPoints",
+        "awardedPoints",
+        "status",
+        "reviewNote",
+        "reviewedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Campaign": {
+      "title": "Campaign",
+      "description": "Periode hadiah kaus beserta target poin dan gambar kaus terkompresi.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "prizeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "prizeValueIdr": {
+          "type": "number"
+        },
+        "targetPoints": {
+          "type": "number"
+        },
+        "periodStart": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "periodEnd": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "prizeName",
+        "prizeValueIdr",
+        "targetPoints",
+        "periodStart",
+        "periodEnd",
+        "description",
+        "imageUrl",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GlobalTheme": {
+      "title": "GlobalTheme",
+      "description": "Palet warna dan konfigurasi tema global stasiun yang hanya dapat diubah admin.",
+      "type": "object",
+      "properties": {
+        "presetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isLight": { "type": "boolean" },
+        "bg": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "spaceBg": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "floorA": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "floorB": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "wallTop": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "wallFront": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "wallTrim": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "panel": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "surface": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "border": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "text": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "muted": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "accent": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "accentInk": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "anomalyMain": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "anomalyAlt": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "fontMode": {
+          "type": "string",
+          "enum": ["pixel_clean", "clean_modern"]
+        },
+        "uiRadius": { "type": "number" },
+        "scanlines": { "type": "boolean" },
+        "npcSpeed": { "type": "number" },
+        "glitchIntensity": { "type": "number" },
+        "anomalyIntervalSec": { "type": "number" }
+      },
+      "required": [
+        "presetId", "isLight", "bg", "spaceBg", "floorA", "floorB",
+        "wallTop", "wallFront", "wallTrim", "panel", "surface", "border",
+        "text", "muted", "accent", "accentInk", "anomalyMain", "anomalyAlt",
+        "fontMode", "uiRadius", "scanlines", "npcSpeed", "glitchIntensity",
+        "anomalyIntervalSec"
+      ]
+    },
+    "UiTitles": {
+      "title": "UiTitles",
+      "description": "Kumpulan judul antarmuka yang dapat diedit langsung oleh admin dengan klik 2x.",
+      "type": "object",
+      "properties": {
+        "navTranslate": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "navRewards": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "navLanguages": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "navAdmin": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "promoBadge": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "rewardsDrawerTitle": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "ctaStart": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "promoCta": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "anomalyName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "room_home": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "room_mediawiki": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "room_languages": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "room_stats": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "room_guide": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "room_sumangeq": { "type": "string", "minLength": 1, "maxLength": 60 }
+      }
+    },
+    "LontaraFont": {
+      "title": "LontaraFont",
+      "description": "File font Unicode Lontara (.woff2/.woff/.ttf/.otf) yang diunggah admin untuk diterapkan secara global pada rentang U+1A00–U+1A1F.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "format": {
+          "type": "string",
+          "enum": ["woff2", "woff", "truetype", "opentype"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 450000,
+          "pattern": "^data:[a-zA-Z0-9/+\\-.]+;base64,[A-Za-z0-9+/=]+$"
+        }
+      },
+      "required": ["name", "format", "dataUrl"]
+    },
+    "LontaraFontDoc": {
+      "title": "LontaraFontDoc",
+      "description": "Dokumen publik terpisah untuk Font Lontara Maca (menggantikan Noto Sans Buginese pada paragraf/terjemahan) agar dokumen utama settings/station tetap di bawah batas 1 MB.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "format": {
+          "type": "string",
+          "enum": ["woff2", "woff", "truetype", "opentype"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 450000,
+          "pattern": "^data:[a-zA-Z0-9/+\\-.]+;base64,[A-Za-z0-9+/=]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "format", "dataUrl", "updatedAt"]
+    },
+    "StationSettings": {
+      "title": "StationSettings",
+      "description": "Konfigurasi publik logo, nama, judul antarmuka, font Lontara, dan tema global stasiun (ditampilkan untuk semua pengguna & hanya admin yang boleh mengubah).",
+      "type": "object",
+      "properties": {
+        "stationLogoUrl": {
+          "type": "string",
+          "maxLength": 350000
+        },
+        "stationName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "theme": {
+          "$ref": "#/entities/GlobalTheme"
+        },
+        "uiTitles": {
+          "$ref": "#/entities/UiTitles"
+        },
+        "lontaraFont": {
+          "$ref": "#/entities/LontaraFont"
+        },
+        "showStaffInLeaderboard": {
+          "type": "boolean",
+          "description": "Menampilkan atau menyembunyikan akun atmin/admin pada urutan leaderboard."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["stationLogoUrl", "stationName", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Penanda akun admin tambahan berbasis UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "addedAt"]
+    },
+    "PublicText": {
+      "title": "PublicText",
+      "description": "Override teks publik (judul atau paragraf) yang dapat diedit admin langsung dengan 2x klik.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "text", "isPublic", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Ruang obrolan 1-lawan-1 antara user dan atmin/admin (saat admin online) atau antar user online (bersifat sementara, hilang saat keduanya offline).",
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participants": {
+          "type": "array",
+          "description": "Daftar tepat 2 UID peserta obrolan terurut alfabetis."
+        },
+        "participantA": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantB": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantAName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "participantBName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "participantARole": {
+          "type": "string",
+          "enum": ["user", "admin", "atmin"]
+        },
+        "participantBRole": {
+          "type": "string",
+          "enum": ["user", "admin", "atmin"]
+        },
+        "isTemporary": {
+          "type": "boolean"
+        },
+        "lastMessage": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lastSenderId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "threadId", "participants", "participantA", "participantB",
+        "participantAName", "participantBName", "participantARole", "participantBRole",
+        "isTemporary", "lastMessage", "lastSenderId", "createdAt", "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Pesan individual di dalam ruang obrolan /chats/{threadId}/messages.",
+      "type": "object",
+      "properties": {
+        "messageId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["user", "admin", "atmin"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "isTemporary": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["messageId", "senderId", "senderName", "senderRole", "text", "isTemporary", "createdAt"]
+    },
+    "MadingPost": {
+      "title": "MadingPost",
+      "description": "Topik singkat di Papan Mading ruang Orbit yang dapat dibaca publik dan dibuat pengguna terverifikasi (non-blokir).",
+      "type": "object",
+      "properties": {
+        "postId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "authorRole": {
+          "type": "string",
+          "enum": ["user", "admin", "atmin"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "enum": ["topik", "info", "diskusi", "saran"]
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["postId", "authorId", "authorName", "authorRole", "title", "body", "category", "pinned", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublic" },
+      "description": "Profil publik kontributor & total poin terverifikasi."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivate" },
+      "description": "Data PII (email) pengguna yang terisolasi."
+    },
+    "/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/Submission" },
+      "description": "Antrean terjemahan untuk verifikasi poin admin (draf atau dikirim ke translatewiki.net)."
+    },
+    "/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/Campaign" },
+      "description": "Daftar periode hadiah kaus dengan target 2.211 poin (Rp150.000)."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StationSettings" },
+      "description": "Pengaturan publik logo, tema, font Lontara 8-bit (dokumen station), dan font Lontara Maca terpisah (dokumen lontaraMaca)."
+    },
+    "/texts/{textId}": {
+      "schema": { "$ref": "#/entities/PublicText" },
+      "description": "Seluruh judul dan paragraf antarmuka yang diedit admin via klik 2x."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Dokumen penanda admin."
+    },
+    "/chats/{threadId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Thread obrolan 1-lawan-1 (user↔atmin/admin saat online, dan user↔user sementara)."
+    },
+    "/chats/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Pesan obrolan real-time; pesan sementara (isTemporary: true) dihapus saat kedua user offline."
+    },
+    "/madingPosts/{postId}": {
+      "schema": { "$ref": "#/entities/MadingPost" },
+      "description": "Topik singkat di Papan Mading ruang Orbit."
+    }
+  }
+}

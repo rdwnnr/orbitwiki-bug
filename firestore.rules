@@ -1,0 +1,759 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAtmin() {
+      return isVerified()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'riduvannur@gmail.com';
+    }
+
+    // Super Admin ("atmin") — full access to theme, titles, fonts, campaigns, event reset, and role switches
+    function isAtmin() {
+      return isBootstrappedAtmin() || (
+        isVerified() && exists(/databases/$(database)/documents/atmins/$(request.auth.uid))
+      );
+    }
+
+    // Moderator ("admin") or Super Admin ("atmin") — can inspect reports and approve/reject translations
+    function isReviewer() {
+      return isAtmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isNotBlocked() {
+      return isAtmin()
+        || !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || !('isBlocked' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBlocked != true;
+    }
+
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoUrl', 'role', 'approvedPoints', 'approvedCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'photoUrl', 'role', 'approvedPoints', 'approvedCount',
+          'dialect', 'translatewikiId', 'referralCode', 'referredByCode', 'referredByUid', 'referralRewarded',
+          'isOnline', 'lastSeenAt', 'isBlocked', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.photoUrl is string && data.photoUrl.size() <= 500
+        && data.role is string && (data.role == 'user' || data.role == 'admin' || data.role == 'atmin')
+        && data.approvedPoints is number && data.approvedPoints >= 0 && data.approvedPoints <= 1000000
+        && data.approvedCount is number && data.approvedCount >= 0 && data.approvedCount <= 100000
+        && (!('dialect' in data) || (data.dialect is string && data.dialect.size() <= 60))
+        && (!('translatewikiId' in data) || (data.translatewikiId is string && data.translatewikiId.size() <= 80))
+        && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 24))
+        && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 24))
+        && (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128))
+        && (!('referralRewarded' in data) || data.referralRewarded is bool)
+        && (!('isOnline' in data) || data.isOnline is bool)
+        && (!('lastSeenAt' in data) || data.lastSeenAt is timestamp)
+        && (!('isBlocked' in data) || data.isBlocked is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubmission(data, submissionId) {
+      return data.keys().hasAll([
+          'submissionId', 'userId', 'displayName', 'campaignId',
+          'langCode', 'groupId', 'messageKey', 'sourceText',
+          'translatedText', 'translateUrl', 'channel', 'fromAnomaly',
+          'suggestedPoints', 'awardedPoints', 'status',
+          'reviewNote', 'reviewedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'submissionId', 'userId', 'displayName', 'campaignId',
+          'langCode', 'groupId', 'messageKey', 'sourceText',
+          'translatedText', 'translateUrl', 'channel', 'fromAnomaly', 'isRevision',
+          'suggestedPoints', 'awardedPoints', 'status',
+          'reviewNote', 'reviewedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.submissionId is string && data.submissionId == submissionId && isValidId(data.submissionId)
+        && data.userId is string && isValidId(data.userId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.campaignId is string && isValidId(data.campaignId)
+        && data.langCode is string && data.langCode.size() >= 2 && data.langCode.size() <= 16
+        && data.groupId is string && data.groupId.size() >= 1 && data.groupId.size() <= 60
+        && data.messageKey is string && data.messageKey.size() >= 1 && data.messageKey.size() <= 160
+        && data.sourceText is string && data.sourceText.size() >= 1 && data.sourceText.size() <= 1200
+        && data.translatedText is string && data.translatedText.size() >= 1 && data.translatedText.size() <= 2000
+        && data.translateUrl is string && data.translateUrl.size() >= 1 && data.translateUrl.size() <= 500
+        && data.channel is string && (data.channel == 'draft' || data.channel == 'translatewiki')
+        && data.fromAnomaly is bool
+        && (!('isRevision' in data) || data.isRevision is bool)
+        && data.suggestedPoints is number && data.suggestedPoints >= 1 && data.suggestedPoints <= 30
+        && data.awardedPoints is number && data.awardedPoints >= 0 && data.awardedPoints <= 30
+        && data.status is string && (data.status == 'pending' || data.status == 'approved' || data.status == 'rejected')
+        && data.reviewNote is string && data.reviewNote.size() <= 400
+        && data.reviewedBy is string && data.reviewedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCampaign(data, campaignId) {
+      return data.keys().hasAll([
+          'id', 'title', 'prizeName', 'prizeValueIdr', 'targetPoints',
+          'periodStart', 'periodEnd', 'description', 'imageUrl',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'prizeName', 'prizeValueIdr', 'targetPoints',
+          'periodStart', 'periodEnd', 'description', 'imageUrl',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == campaignId && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.prizeName is string && data.prizeName.size() >= 1 && data.prizeName.size() <= 100
+        && data.prizeValueIdr is number && data.prizeValueIdr >= 0 && data.prizeValueIdr <= 10000000
+        && data.targetPoints is number && data.targetPoints >= 1 && data.targetPoints <= 100000
+        && data.periodStart is string && data.periodStart.size() <= 20
+        && data.periodEnd is string && data.periodEnd.size() <= 20
+        && data.description is string && data.description.size() <= 500
+        && data.imageUrl is string && data.imageUrl.size() <= 350000
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHexColor(value) {
+      return value is string && value.size() == 7 && value.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidGlobalTheme(t) {
+      return t is map
+        && t.keys().hasAll([
+          'presetId', 'isLight', 'bg', 'spaceBg', 'floorA', 'floorB',
+          'wallTop', 'wallFront', 'wallTrim', 'panel', 'surface', 'border',
+          'text', 'muted', 'accent', 'accentInk', 'anomalyMain', 'anomalyAlt',
+          'fontMode', 'uiRadius', 'scanlines', 'npcSpeed', 'glitchIntensity',
+          'anomalyIntervalSec'
+        ])
+        && t.keys().hasOnly([
+          'presetId', 'isLight', 'bg', 'spaceBg', 'floorA', 'floorB',
+          'wallTop', 'wallFront', 'wallTrim', 'panel', 'surface', 'border',
+          'text', 'muted', 'accent', 'accentInk', 'anomalyMain', 'anomalyAlt',
+          'fontMode', 'uiRadius', 'scanlines', 'npcSpeed', 'glitchIntensity',
+          'anomalyIntervalSec'
+        ])
+        && t.presetId is string && t.presetId.size() >= 1 && t.presetId.size() <= 40 && t.presetId.matches('^[a-zA-Z0-9_\\-]+$')
+        && t.isLight is bool
+        && isValidHexColor(t.bg)
+        && isValidHexColor(t.spaceBg)
+        && isValidHexColor(t.floorA)
+        && isValidHexColor(t.floorB)
+        && isValidHexColor(t.wallTop)
+        && isValidHexColor(t.wallFront)
+        && isValidHexColor(t.wallTrim)
+        && isValidHexColor(t.panel)
+        && isValidHexColor(t.surface)
+        && isValidHexColor(t.border)
+        && isValidHexColor(t.text)
+        && isValidHexColor(t.muted)
+        && isValidHexColor(t.accent)
+        && isValidHexColor(t.accentInk)
+        && isValidHexColor(t.anomalyMain)
+        && isValidHexColor(t.anomalyAlt)
+        && t.fontMode is string && (t.fontMode == 'pixel_clean' || t.fontMode == 'clean_modern')
+        && t.uiRadius is number && t.uiRadius >= 0 && t.uiRadius <= 16
+        && t.scanlines is bool
+        && t.npcSpeed is number && t.npcSpeed >= 0.3 && t.npcSpeed <= 2
+        && t.glitchIntensity is number && t.glitchIntensity >= 0 && t.glitchIntensity <= 100
+        && t.anomalyIntervalSec is number && t.anomalyIntervalSec >= 60 && t.anomalyIntervalSec <= 900;
+    }
+
+    function isValidTitleField(mapData, key) {
+      return !(key in mapData) || (mapData[key] is string && mapData[key].size() >= 1 && mapData[key].size() <= 60);
+    }
+
+    function isValidUiTitles(t) {
+      return t is map
+        && t.keys().hasOnly([
+          'navTranslate', 'navRewards', 'navLanguages', 'navAdmin',
+          'promoBadge', 'rewardsDrawerTitle', 'ctaStart', 'promoCta',
+          'anomalyName', 'room_home', 'room_mediawiki', 'room_languages',
+          'room_stats', 'room_guide', 'room_sumangeq'
+        ])
+        && isValidTitleField(t, 'navTranslate')
+        && isValidTitleField(t, 'navRewards')
+        && isValidTitleField(t, 'navLanguages')
+        && isValidTitleField(t, 'navAdmin')
+        && isValidTitleField(t, 'promoBadge')
+        && isValidTitleField(t, 'rewardsDrawerTitle')
+        && isValidTitleField(t, 'ctaStart')
+        && isValidTitleField(t, 'promoCta')
+        && isValidTitleField(t, 'anomalyName')
+        && isValidTitleField(t, 'room_home')
+        && isValidTitleField(t, 'room_mediawiki')
+        && isValidTitleField(t, 'room_languages')
+        && isValidTitleField(t, 'room_stats')
+        && isValidTitleField(t, 'room_guide')
+        && isValidTitleField(t, 'room_sumangeq');
+    }
+
+    function isValidLontaraFont(f) {
+      return f is map
+        && f.keys().hasAll(['name', 'format', 'dataUrl'])
+        && f.keys().hasOnly(['name', 'format', 'dataUrl'])
+        && f.name is string && f.name.size() >= 1 && f.name.size() <= 80
+        && f.format is string && (f.format == 'woff2' || f.format == 'woff' || f.format == 'truetype' || f.format == 'opentype')
+        && f.dataUrl is string && f.dataUrl.size() >= 20 && f.dataUrl.size() <= 450000
+        && f.dataUrl.matches('^data:[a-zA-Z0-9/+\\-.]+;base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function isValidLontaraFontDoc(data) {
+      return data.keys().hasAll(['name', 'format', 'dataUrl', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'format', 'dataUrl', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.format is string && (data.format == 'woff2' || data.format == 'woff' || data.format == 'truetype' || data.format == 'opentype')
+        && data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 450000
+        && data.dataUrl.matches('^data:[a-zA-Z0-9/+\\-.]+;base64,[A-Za-z0-9+/=]+$')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStationSettings(data) {
+      return data.keys().hasAll(['stationLogoUrl', 'stationName', 'updatedAt'])
+        && data.keys().hasOnly(['stationLogoUrl', 'stationName', 'theme', 'uiTitles', 'lontaraFont', 'showStaffInLeaderboard', 'updatedAt'])
+        && data.stationLogoUrl is string && data.stationLogoUrl.size() <= 350000
+        && data.stationName is string && data.stationName.size() >= 1 && data.stationName.size() <= 60
+        && (!('theme' in data) || isValidGlobalTheme(data.theme))
+        && (!('uiTitles' in data) || isValidUiTitles(data.uiTitles))
+        && (!('lontaraFont' in data) || data.lontaraFont == null || isValidLontaraFont(data.lontaraFont))
+        && (!('showStaffInLeaderboard' in data) || data.showStaffInLeaderboard is bool)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStationSettingsUpdate() {
+      let keys = incoming().diff(existing()).affectedKeys();
+      return incoming().updatedAt == request.time
+        && keys.hasOnly(['stationLogoUrl', 'stationName', 'theme', 'uiTitles', 'lontaraFont', 'showStaffInLeaderboard', 'updatedAt'])
+        && (!keys.hasAny(['stationLogoUrl']) || (incoming().stationLogoUrl is string && incoming().stationLogoUrl.size() <= 350000))
+        && (!keys.hasAny(['stationName']) || (incoming().stationName is string && incoming().stationName.size() >= 1 && incoming().stationName.size() <= 60))
+        && (!keys.hasAny(['theme']) || isValidGlobalTheme(incoming().theme))
+        && (!keys.hasAny(['uiTitles']) || isValidUiTitles(incoming().uiTitles))
+        && (!keys.hasAny(['lontaraFont']) || incoming().lontaraFont == null || isValidLontaraFont(incoming().lontaraFont))
+        && (!keys.hasAny(['showStaffInLeaderboard']) || incoming().showStaffInLeaderboard is bool);
+    }
+
+    function isValidPublicText(data, textId) {
+      return data.keys().hasAll(['id', 'text', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'text', 'isPublic', 'updatedAt'])
+        && data.id is string && data.id == textId && textId.size() >= 1 && textId.size() <= 80 && textId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 800
+        && data.isPublic is bool && data.isPublic == true
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPresence(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'dialect', 'suitColor', 'x', 'y', 'dir', 'moving', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'dialect', 'suitColor', 'x', 'y', 'dir', 'moving', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.role is string && (data.role == 'user' || data.role == 'admin' || data.role == 'atmin')
+        && data.dialect is string && data.dialect.size() <= 40
+        && data.suitColor is string && data.suitColor.size() <= 16
+        && data.x is number && data.x >= 0 && data.x <= 600
+        && data.y is number && data.y >= 0 && data.y <= 400
+        && data.dir is string && (data.dir == 'up' || data.dir == 'down' || data.dir == 'left' || data.dir == 'right')
+        && data.moving is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEventReport(data, reportId) {
+      return data.keys().hasAll(['id', 'title', 'isPublic', 'totalSubmissions', 'totalApproved', 'totalRejected', 'topUsers', 'glossary', 'endedAt'])
+        && data.keys().hasOnly(['id', 'title', 'isPublic', 'totalSubmissions', 'totalApproved', 'totalRejected', 'topUsers', 'glossary', 'endedAt'])
+        && data.id is string && data.id == reportId && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.isPublic is bool && data.isPublic == true
+        && data.totalSubmissions is number && data.totalSubmissions >= 0
+        && data.totalApproved is number && data.totalApproved >= 0
+        && data.totalRejected is number && data.totalRejected >= 0
+        && data.topUsers is list && data.topUsers.size() <= 30
+        && data.glossary is list && data.glossary.size() <= 80
+        && data.endedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data, adminId) {
+      return data.keys().hasAll(['uid', 'addedAt'])
+        && data.keys().hasOnly(['uid', 'addedAt'])
+        && data.uid is string && data.uid == adminId && isValidId(data.uid)
+        && data.addedAt is timestamp;
+    }
+
+    function isValidChatRole(role) {
+      return role is string && (role == 'user' || role == 'admin' || role == 'atmin');
+    }
+
+    function isValidChatThread(data, threadId) {
+      return data.keys().hasAll([
+          'threadId', 'participants', 'participantA', 'participantB',
+          'participantAName', 'participantBName', 'participantARole', 'participantBRole',
+          'isTemporary', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'threadId', 'participants', 'participantA', 'participantB',
+          'participantAName', 'participantBName', 'participantARole', 'participantBRole',
+          'isTemporary', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt'
+        ])
+        && data.threadId is string && data.threadId == threadId && isValidId(data.threadId)
+        && data.participants is list && data.participants.size() == 2
+        && data.participants[0] is string && isValidId(data.participants[0])
+        && data.participants[1] is string && isValidId(data.participants[1])
+        && data.participants[0] != data.participants[1]
+        && data.participantA is string && data.participantA == data.participants[0]
+        && data.participantB is string && data.participantB == data.participants[1]
+        && data.participantA < data.participantB
+        && data.threadId == data.participantA + '__' + data.participantB
+        && data.participantAName is string && data.participantAName.size() >= 1 && data.participantAName.size() <= 80
+        && data.participantBName is string && data.participantBName.size() >= 1 && data.participantBName.size() <= 80
+        && isValidChatRole(data.participantARole)
+        && isValidChatRole(data.participantBRole)
+        && data.isTemporary is bool
+        && data.isTemporary == (data.participantARole == 'user' && data.participantBRole == 'user')
+        && data.lastMessage is string && data.lastMessage.size() <= 200
+        && data.lastSenderId is string && data.lastSenderId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, messageId) {
+      return data.keys().hasAll([
+          'messageId', 'senderId', 'senderName', 'senderRole', 'text', 'isTemporary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'messageId', 'senderId', 'senderName', 'senderRole', 'text', 'isTemporary', 'createdAt'
+        ])
+        && data.messageId is string && data.messageId == messageId && isValidId(data.messageId)
+        && data.senderId is string && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && isValidChatRole(data.senderRole)
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.isTemporary is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMadingCategory(cat) {
+      return cat in ['topik', 'info', 'diskusi', 'saran'];
+    }
+
+    function isValidMadingPost(data, postId) {
+      return data.keys().hasAll([
+          'postId', 'authorId', 'authorName', 'authorRole', 'title', 'body', 'category', 'pinned', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'postId', 'authorId', 'authorName', 'authorRole', 'title', 'body', 'category', 'pinned', 'createdAt'
+        ])
+        && data.postId is string && data.postId == postId && isValidId(data.postId)
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidChatRole(data.authorRole)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 500
+        && isValidMadingCategory(data.category)
+        && data.pinned is bool
+        && data.createdAt is timestamp;
+    }
+
+    function chatParentData(threadId) {
+      return get(/databases/$(database)/documents/chats/$(threadId)).data;
+    }
+
+    function isChatParticipant(threadId) {
+      return exists(/databases/$(database)/documents/chats/$(threadId))
+        && request.auth.uid in chatParentData(threadId).participants;
+    }
+
+    function chatUserRoleMatches(uid, claimedRole) {
+      return (claimedRole == 'atmin' && isBootstrappedAtmin() && request.auth.uid == uid)
+        || get(/databases/$(database)/documents/users/$(uid)).data.role == claimedRole
+        || (claimedRole == 'atmin' && exists(/databases/$(database)/documents/atmins/$(uid)))
+        || (claimedRole == 'admin' && exists(/databases/$(database)/documents/admins/$(uid)));
+    }
+
+    function isUserOnlineInDb(uid) {
+      return exists(/databases/$(database)/documents/presence/$(uid))
+        || (exists(/databases/$(database)/documents/users/$(uid))
+            && 'isOnline' in get(/databases/$(database)/documents/users/$(uid)).data
+            && get(/databases/$(database)/documents/users/$(uid)).data.isOnline == true);
+    }
+
+    // Public translator profiles & verified score summaries (NO PII)
+    match /users/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.approvedPoints >= 0;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().approvedPoints == 0
+        && incoming().approvedCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().role == 'user' || (incoming().role == 'atmin' && isBootstrappedAtmin()));
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Super Admin (atmin): full control including role changes, block toggle, and point resets
+          (isAtmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'approvedPoints', 'approvedCount', 'displayName', 'photoUrl', 'role',
+            'dialect', 'translatewikiId', 'referralCode', 'referredByCode', 'referredByUid',
+            'referralRewarded', 'isOnline', 'lastSeenAt', 'isBlocked', 'updatedAt'
+          ]))
+          // Moderator (admin): may update points/counts/referralRewarded while reviewing submissions
+          || (isReviewer() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'approvedPoints', 'approvedCount', 'referralRewarded', 'updatedAt'
+          ]))
+          // Owner: edit own online status even if blocked; edit profile metadata only if NOT blocked
+          || (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().approvedPoints == existing().approvedPoints
+            && incoming().approvedCount == existing().approvedCount
+            && (!('referralRewarded' in existing()) || incoming().referralRewarded == existing().referralRewarded)
+            && (!('referredByUid' in existing()) || existing().referredByUid == '' || incoming().referredByUid == existing().referredByUid)
+            && (!('isBlocked' in existing()) || incoming().isBlocked == existing().isBlocked)
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'lastSeenAt', 'updatedAt'])
+              || (isNotBlocked()
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'displayName', 'photoUrl', 'dialect', 'translatewikiId',
+                  'referralCode', 'referredByCode', 'referredByUid',
+                  'isOnline', 'lastSeenAt', 'updatedAt'
+                ]))
+            ))
+        );
+
+      allow delete: if isValidId(userId) && isAtmin();
+
+      // Strictly isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAtmin());
+        allow list: if false;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && docId == 'info' && isAtmin();
+      }
+    }
+
+    // Translation submissions awaiting admin/atmin verification (approved translations readable publicly for glossary)
+    match /submissions/{submissionId} {
+      // Allow get when resource == null so client can check before setDoc; approved entries are public glossary data (no PII)
+      allow get: if isValidId(submissionId) && (resource == null || existing().status == 'approved' || (isSignedIn() && (existing().userId == request.auth.uid || isReviewer())));
+      allow list: if resource.data.status == 'approved' || (isSignedIn() && (resource.data.userId == request.auth.uid || isReviewer()));
+
+      allow create: if isVerified()
+        && isNotBlocked()
+        && isValidId(submissionId)
+        && isValidSubmission(incoming(), submissionId)
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().awardedPoints == 0
+        && incoming().reviewNote == ''
+        && incoming().reviewedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isNotBlocked()
+        && isValidId(submissionId)
+        && isValidSubmission(incoming(), submissionId)
+        && incoming().submissionId == existing().submissionId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Atmin or Admin (moderator) reviews (approve / reject / reset / adjust points)
+          (isReviewer()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'awardedPoints', 'reviewNote', 'reviewedBy', 'updatedAt']))
+          // Action 2: Owner updates draft text or marks sent to translatewiki while pending
+          || (existing().userId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().awardedPoints == 0
+            && incoming().reviewNote == existing().reviewNote
+            && incoming().reviewedBy == existing().reviewedBy
+            && incoming().diff(existing()).affectedKeys().hasOnly(['translatedText', 'channel', 'updatedAt']))
+          // Action 3: Owner revises and resubmits a previously rejected translation back to pending
+          || (existing().userId == request.auth.uid
+            && existing().status == 'rejected'
+            && incoming().status == 'pending'
+            && incoming().awardedPoints == 0
+            && incoming().reviewNote == ''
+            && incoming().reviewedBy == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'translatedText', 'channel', 'status', 'awardedPoints', 'reviewNote', 'reviewedBy', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isVerified()
+        && isNotBlocked()
+        && isValidId(submissionId)
+        && (isAtmin() || (existing().userId == request.auth.uid && existing().status == 'pending'));
+    }
+
+    // Real-time station presence (NO PII)
+    match /presence/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.updatedAt is timestamp;
+
+      allow create, update: if isSignedIn()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidPresence(incoming(), userId)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isSignedIn() && (isOwner(userId) || isAtmin());
+    }
+
+    // Ended event report & glossary snapshots — public read, atmin write
+    match /eventReports/{reportId} {
+      allow get: if isValidId(reportId);
+      allow list: if resource.data.isPublic == true;
+
+      allow create, update: if isAtmin()
+        && isValidId(reportId)
+        && isValidEventReport(incoming(), reportId)
+        && incoming().endedAt == request.time;
+
+      allow delete: if isAtmin() && isValidId(reportId);
+    }
+
+    // Reward periods (T-shirt campaigns) — public read, atmin write
+    match /campaigns/{campaignId} {
+      allow get: if isValidId(campaignId);
+      allow list: if resource.data.isActive is bool;
+
+      allow create: if isAtmin()
+        && isValidId(campaignId)
+        && isValidCampaign(incoming(), campaignId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAtmin()
+        && isValidId(campaignId)
+        && isValidCampaign(incoming(), campaignId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'prizeName', 'prizeValueIdr', 'targetPoints',
+          'periodStart', 'periodEnd', 'description', 'imageUrl',
+          'isActive', 'updatedAt'
+        ]);
+
+      allow delete: if isAtmin() && isValidId(campaignId);
+    }
+
+    // Public station logo, name, global theme & Lontara fonts — public get, atmin write
+    match /settings/{settingId} {
+      allow get: if settingId == 'station' || settingId == 'lontaraMaca';
+      allow list: if false;
+
+      allow create: if isAtmin() && (
+        (settingId == 'station'
+          && isValidStationSettings(incoming())
+          && incoming().updatedAt == request.time)
+        || (settingId == 'lontaraMaca'
+          && isValidLontaraFontDoc(incoming())
+          && incoming().updatedAt == request.time)
+      );
+
+      allow update: if isAtmin() && (
+        (settingId == 'station'
+          && isValidStationSettingsUpdate())
+        || (settingId == 'lontaraMaca'
+          && isValidLontaraFontDoc(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'format', 'dataUrl', 'updatedAt']))
+      );
+
+      allow delete: if isAtmin() && settingId == 'lontaraMaca';
+    }
+
+    // Public inline-editable UI texts & paragraphs — public read, atmin write
+    match /texts/{textId} {
+      allow get: if isValidId(textId);
+      allow list: if resource.data.isPublic == true;
+
+      allow create, update: if isAtmin()
+        && isValidId(textId)
+        && isValidPublicText(incoming(), textId)
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAtmin() && isValidId(textId);
+    }
+
+    // Admin (moderator) lookup documents — managed strictly by atmin
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isSignedIn() && (isOwner(adminId) || isAtmin());
+      allow list: if false;
+      allow create, update: if isAtmin() && isValidId(adminId) && isValidAdminMarker(incoming(), adminId) && incoming().addedAt == request.time;
+      allow delete: if isAtmin() && isValidId(adminId);
+    }
+
+    // Super Admin (atmin) lookup documents
+    match /atmins/{atminId} {
+      allow get: if isValidId(atminId) && isSignedIn() && (isOwner(atminId) || isAtmin());
+      allow list: if false;
+      allow create, update: if isAtmin() && isValidId(atminId) && isValidAdminMarker(incoming(), atminId) && incoming().addedAt == request.time;
+      allow delete: if isAtmin() && isValidId(atminId);
+    }
+
+    // Live 1-to-1 chat threads (user↔atmin/admin when online, ephemeral user↔user)
+    match /chats/{threadId} {
+      allow get: if isValidId(threadId) && isSignedIn() && (resource == null || request.auth.uid in existing().participants || isAtmin());
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+
+      allow create: if isVerified()
+        && isNotBlocked()
+        && isValidId(threadId)
+        && isValidChatThread(incoming(), threadId)
+        && request.auth.uid in incoming().participants
+        && (incoming().lastSenderId == '' || incoming().lastSenderId == request.auth.uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && chatUserRoleMatches(incoming().participantA, incoming().participantARole)
+        && chatUserRoleMatches(incoming().participantB, incoming().participantBRole)
+        && (isReviewer() || isUserOnlineInDb(incoming().participantA == request.auth.uid ? incoming().participantB : incoming().participantA));
+
+      allow update: if isVerified()
+        && isNotBlocked()
+        && isValidId(threadId)
+        && isValidChatThread(incoming(), threadId)
+        && request.auth.uid in existing().participants
+        && incoming().threadId == existing().threadId
+        && incoming().participants == existing().participants
+        && incoming().participantA == existing().participantA
+        && incoming().participantB == existing().participantB
+        && incoming().participantARole == existing().participantARole
+        && incoming().participantBRole == existing().participantBRole
+        && incoming().isTemporary == existing().isTemporary
+        && incoming().createdAt == existing().createdAt
+        && (incoming().lastSenderId == '' || incoming().lastSenderId == request.auth.uid)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'lastMessage', 'lastSenderId', 'participantAName', 'participantBName', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isValidId(threadId)
+        && (isAtmin() || (request.auth.uid in existing().participants && existing().isTemporary == true));
+
+      match /messages/{messageId} {
+        allow get: if isValidId(threadId) && isValidId(messageId) && isSignedIn() && (isChatParticipant(threadId) || isAtmin());
+        allow list: if isSignedIn() && (isChatParticipant(threadId) || isAtmin());
+
+        allow create: if isVerified()
+          && isNotBlocked()
+          && isValidId(threadId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming(), messageId)
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && isChatParticipant(threadId)
+          && incoming().isTemporary == chatParentData(threadId).isTemporary
+          && (incoming().senderRole == 'user'
+            || (incoming().senderRole == 'admin' && isReviewer())
+            || (incoming().senderRole == 'atmin' && isAtmin()))
+          && (isReviewer()
+            || incoming().isTemporary == true
+            || isUserOnlineInDb(chatParentData(threadId).participantA == request.auth.uid ? chatParentData(threadId).participantB : chatParentData(threadId).participantA));
+
+        allow update: if false;
+
+        allow delete: if isVerified()
+          && isValidId(threadId)
+          && isValidId(messageId)
+          && (isAtmin() || (isChatParticipant(threadId) && existing().isTemporary == true));
+      }
+    }
+
+    // Orbit Mading bulletin board posts (public read, zero PII, verified non-blocked write)
+    match /madingPosts/{postId} {
+      allow get: if isValidId(postId);
+      allow list: if true;
+
+      allow create: if isVerified()
+        && isNotBlocked()
+        && isValidId(postId)
+        && isValidMadingPost(incoming(), postId)
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && (incoming().authorRole == 'user'
+          || (incoming().authorRole == 'admin' && isReviewer())
+          || (incoming().authorRole == 'atmin' && isAtmin()))
+        && (incoming().pinned == false || isAtmin());
+
+      allow update: if isAtmin()
+        && isValidId(postId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['pinned'])
+        && incoming().pinned is bool;
+
+      allow delete: if isVerified()
+        && isValidId(postId)
+        && (isAtmin() || existing().authorId == request.auth.uid);
+    }
+  }
+}
