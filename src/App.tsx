@@ -59,7 +59,11 @@ import {
   DEFAULT_THEME,
   LANGUAGES,
   PALETTE_PRESETS,
+  TARGET_LANG_OPTIONS,
+  TRANSLATION_GROUP_OPTIONS,
   getFallbackMessages,
+  normalizeTargetLangCode,
+  normalizeTranslationGroup,
 } from './data/presets';
 import {getButtonLabel} from './data/buttonLabels';
 import {
@@ -91,7 +95,9 @@ import type {
   SubmissionChannel,
   SubmissionRecord,
   SubmissionSyncInfo,
+  TargetLangCode,
   ThemeConfig,
+  TranslationGroupId,
   TranslationMessage,
   UiTitleKey,
   UiTitles,
@@ -293,11 +299,12 @@ export default function App() {
   const [historyPast, setHistoryPast] = useState<StudioSnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<StudioSnapshot[]>([]);
 
-  // Language & translation state (primary: Bugis 'bug', MediaWiki prioritized)
-  const [langCode, setLangCode] = useState<string>(loadInitialLang);
-  const [selectedGroup, setSelectedGroup] = useState<string>('mediawiki');
+  // Language & translation state (globally locked by atmin: bug/bug-bugi + MediaWiki group)
+  const [langCode, setLangCode] = useState<TargetLangCode>(() => normalizeTargetLangCode(loadInitialLang()));
+  const [selectedGroup, setSelectedGroup] = useState<TranslationGroupId>('mediawiki');
+  const [savingGlobalFocus, setSavingGlobalFocus] = useState(false);
   const [messages, setMessages] = useState<TranslationMessage[]>(() =>
-    getFallbackMessages(loadInitialLang(), 'mediawiki'),
+    getFallbackMessages(normalizeTargetLangCode(loadInitialLang()), 'mediawiki'),
   );
   const [messagesLive, setMessagesLive] = useState(false);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -481,6 +488,18 @@ export default function App() {
   useEffect(() => {
     showStaffInLeaderboardRef.current = showStaffInLeaderboard;
   }, [showStaffInLeaderboard]);
+
+  const selectedGroupRef = useRef<TranslationGroupId>('mediawiki');
+  useEffect(() => {
+    selectedGroupRef.current = selectedGroup;
+  }, [selectedGroup]);
+
+  const langCodeRef = useRef<TargetLangCode>('bug');
+  useEffect(() => {
+    langCodeRef.current = langCode;
+  }, [langCode]);
+
+  const stationSettingsHydratedRef = useRef(false);
 
   // Periodically refresh online staff HUD TTL check every 15s
   useEffect(() => {
@@ -818,6 +837,30 @@ export default function App() {
         const remoteShowStaff = d.showStaffInLeaderboard !== false;
         showStaffInLeaderboardRef.current = remoteShowStaff;
         setShowStaffInLeaderboard(remoteShowStaff);
+
+        const remoteGroup = normalizeTranslationGroup(d.activeTranslationGroup);
+        const remoteLang = normalizeTargetLangCode(d.activeLangCode);
+        const prevGroup = selectedGroupRef.current;
+        const prevLang = langCodeRef.current;
+        const groupChanged = remoteGroup !== prevGroup;
+        const langChanged = remoteLang !== prevLang;
+
+        if (groupChanged) {
+          selectedGroupRef.current = remoteGroup;
+          setSelectedGroup(remoteGroup);
+        }
+        if (langChanged) {
+          langCodeRef.current = remoteLang;
+          setLangCode(remoteLang);
+        }
+        if (stationSettingsHydratedRef.current && (groupChanged || langChanged)) {
+          const grpLabel =
+            TRANSLATION_GROUP_OPTIONS.find((g) => g.id === remoteGroup)?.label || remoteGroup;
+          const langLabel =
+            TARGET_LANG_OPTIONS.find((l) => l.code === remoteLang)?.label || remoteLang;
+          showToast(`Fokus global diubah atmin: ${grpLabel} · ${langLabel}.`);
+        }
+        stationSettingsHydratedRef.current = true;
 
         setContent((prev) => {
           const nextRooms = {...prev.rooms};
@@ -2159,6 +2202,8 @@ export default function App() {
     uiTitles?: UiTitles;
     lontaraFont?: LontaraFontConfig | null;
     showStaffInLeaderboard?: boolean;
+    activeTranslationGroup?: TranslationGroupId;
+    activeLangCode?: TargetLangCode;
   }) => {
     const fontToSave =
       overrides.lontaraFont !== undefined ? overrides.lontaraFont : lontaraFontRef.current;
@@ -2168,6 +2213,8 @@ export default function App() {
       theme: overrides.theme ?? toGlobalThemePayload(lastPublishedThemeRef.current || theme),
       uiTitles: sanitizeUiTitles(overrides.uiTitles ?? uiTitlesRef.current),
       showStaffInLeaderboard: overrides.showStaffInLeaderboard ?? showStaffInLeaderboardRef.current,
+      activeTranslationGroup: overrides.activeTranslationGroup ?? selectedGroupRef.current,
+      activeLangCode: overrides.activeLangCode ?? langCodeRef.current,
       updatedAt: serverTimestamp(),
     };
     if (fontToSave && isValidLontaraFontConfig(fontToSave)) {
@@ -2270,6 +2317,72 @@ export default function App() {
       showStaffInLeaderboardRef.current = prev;
       setShowStaffInLeaderboard(prev);
       showToast(`Gagal menyimpan pengaturan leaderboard: ${formatFriendlyFirestoreError(error)}`);
+    }
+  };
+
+  const handleChangeGlobalGroup = async (nextGroup: TranslationGroupId) => {
+    if (!isAtmin) {
+      showToast('Grup terjemahan dikunci secara global oleh Atmin.');
+      return;
+    }
+    if (!auth.currentUser) {
+      showToast('Sesi login tidak aktif. Silakan masuk Google kembali.');
+      return;
+    }
+    if (nextGroup === selectedGroupRef.current) return;
+    const prev = selectedGroupRef.current;
+    selectedGroupRef.current = nextGroup;
+    setSelectedGroup(nextGroup);
+    setSavingGlobalFocus(true);
+    try {
+      await writeStationSettingsPatch(
+        {activeTranslationGroup: nextGroup},
+        {activeTranslationGroup: nextGroup},
+      );
+      const label =
+        TRANSLATION_GROUP_OPTIONS.find((g) => g.id === nextGroup)?.label || nextGroup;
+      playSfx('save', theme.soundEnabled);
+      showToast(`Grup terjemahan global dikunci ke ${label}.`);
+    } catch (error) {
+      console.error('Gagal menyimpan activeTranslationGroup:', error);
+      selectedGroupRef.current = prev;
+      setSelectedGroup(prev);
+      showToast(`Gagal menyimpan grup terjemahan global: ${formatFriendlyFirestoreError(error)}`);
+    } finally {
+      setSavingGlobalFocus(false);
+    }
+  };
+
+  const handleChangeGlobalLang = async (nextLang: TargetLangCode) => {
+    if (!isAtmin) {
+      showToast('Aksara/bahasa terjemahan dikunci secara global oleh Atmin.');
+      return;
+    }
+    if (!auth.currentUser) {
+      showToast('Sesi login tidak aktif. Silakan masuk Google kembali.');
+      return;
+    }
+    if (nextLang === langCodeRef.current) return;
+    const prev = langCodeRef.current;
+    langCodeRef.current = nextLang;
+    setLangCode(nextLang);
+    setSavingGlobalFocus(true);
+    try {
+      await writeStationSettingsPatch(
+        {activeLangCode: nextLang},
+        {activeLangCode: nextLang},
+      );
+      const label =
+        TARGET_LANG_OPTIONS.find((l) => l.code === nextLang)?.label || nextLang;
+      playSfx('save', theme.soundEnabled);
+      showToast(`Target terjemahan global dikunci ke ${label}.`);
+    } catch (error) {
+      console.error('Gagal menyimpan activeLangCode:', error);
+      langCodeRef.current = prev;
+      setLangCode(prev);
+      showToast(`Gagal menyimpan target aksara global: ${formatFriendlyFirestoreError(error)}`);
+    } finally {
+      setSavingGlobalFocus(false);
     }
   };
 
@@ -3288,12 +3401,19 @@ export default function App() {
   // Bugis exclusive: switching to any non-Bugis language redirects straight to translatewiki.net
   const handleSelectLanguage = (code: string) => {
     const cleanCode = code.trim().toLowerCase();
-    if (!cleanCode || cleanCode === 'bug') {
-      setLangCode('bug');
-      playSfx('talk', theme.soundEnabled);
-      showToast('Aplikasi ini fokus pada Bahasa Bugis (bug).');
+    if (cleanCode === 'bug' || cleanCode === 'bug-bugi') {
+      if (isAtmin) {
+        void handleChangeGlobalLang(cleanCode);
+      } else {
+        const label =
+          TARGET_LANG_OPTIONS.find((l) => l.code === langCodeRef.current)?.label ||
+          langCodeRef.current;
+        playSfx('talk', theme.soundEnabled);
+        showToast(`Target terjemahan dikunci global oleh Atmin ke ${label}.`);
+      }
       return;
     }
+    if (!cleanCode) return;
     const url = buildTranslateWikiUrl(cleanCode, selectedGroup);
     window.open(url, '_blank', 'noopener,noreferrer');
     showToast(`Membuka translatewiki.net untuk bahasa ${cleanCode}.`);
@@ -4336,7 +4456,10 @@ export default function App() {
             }}
             onChangeRoom={handleSelectRoom}
             onSelectLanguage={handleSelectLanguage}
-            onChangeGroup={(grp) => setSelectedGroup(grp)}
+            onChangeGroup={(grp) => void handleChangeGlobalGroup(normalizeTranslationGroup(grp))}
+            onChangeTargetLang={(code) => void handleChangeGlobalLang(code)}
+            savingGlobalFocus={savingGlobalFocus}
+            lontaraFontFamily={lontaraFontFamily}
             onRefreshMessages={() => void fetchLanguageData(langCode, selectedGroup)}
             onSaveDraft={handleSaveDraft}
             onCopyBeforeOfficial={handleCopyBeforeOfficial}
@@ -4412,6 +4535,11 @@ export default function App() {
             }}
             showStaffInLeaderboard={showStaffInLeaderboard}
             onToggleShowStaffInLeaderboard={(next) => void handleToggleShowStaffInLeaderboard(next)}
+            activeTranslationGroup={selectedGroup}
+            activeLangCode={langCode}
+            savingGlobalFocus={savingGlobalFocus}
+            onChangeGlobalGroup={(grp) => void handleChangeGlobalGroup(grp)}
+            onChangeGlobalLang={(code) => void handleChangeGlobalLang(code)}
             onNotify={showToast}
           />
         )}

@@ -12,10 +12,13 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import {TARGET_LANG_OPTIONS, TRANSLATION_GROUP_OPTIONS} from '../data/presets';
 import type {
   CampaignPeriod,
   SubmissionRecord,
+  TargetLangCode,
   ThemeConfig,
+  TranslationGroupId,
   UserProfile,
 } from '../types';
 import {EditableText} from './EditableTextContext';
@@ -68,6 +71,11 @@ interface RewardsAdminDrawerProps {
   onOpenUserProfile?: (uid: string) => void;
   showStaffInLeaderboard?: boolean;
   onToggleShowStaffInLeaderboard?: (next: boolean) => void;
+  activeTranslationGroup?: TranslationGroupId;
+  activeLangCode?: TargetLangCode;
+  savingGlobalFocus?: boolean;
+  onChangeGlobalGroup?: (group: TranslationGroupId) => void;
+  onChangeGlobalLang?: (code: TargetLangCode) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -101,6 +109,11 @@ export const RewardsAdminDrawer: React.FC<RewardsAdminDrawerProps> = ({
   onOpenUserProfile,
   showStaffInLeaderboard = true,
   onToggleShowStaffInLeaderboard,
+  activeTranslationGroup = 'mediawiki',
+  activeLangCode = 'bug',
+  savingGlobalFocus = false,
+  onChangeGlobalGroup,
+  onChangeGlobalLang,
   onNotify,
 }) => {
   const [adminSubFilter, setAdminSubFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
@@ -828,6 +841,90 @@ export const RewardsAdminDrawer: React.FC<RewardsAdminDrawerProps> = ({
                         }`}
                       />
                     </button>
+                  </div>
+                )}
+
+                {(onChangeGlobalGroup || onChangeGlobalLang) && (
+                  <div
+                    className="space-y-3 rounded p-3"
+                    style={{backgroundColor: theme.surface, border: `1px solid ${theme.border}`}}
+                  >
+                    <div>
+                      <div className="text-xs font-semibold" style={{color: theme.accent}}>
+                        Fokus Terjemahan Global
+                      </div>
+                      <div className="text-[11px]" style={{color: theme.muted}}>
+                        Mengunci proyek & aksara target untuk semua pengguna secara real-time.
+                      </div>
+                    </div>
+
+                    {onChangeGlobalGroup && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide" style={{color: theme.muted}}>
+                          Grup Proyek Prioritas
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {TRANSLATION_GROUP_OPTIONS.map((grp) => {
+                            const active = activeTranslationGroup === grp.id;
+                            return (
+                              <button
+                                key={grp.id}
+                                type="button"
+                                disabled={savingGlobalFocus}
+                                onClick={() => onChangeGlobalGroup(grp.id)}
+                                className="rounded px-2.5 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-60"
+                                style={{
+                                  backgroundColor: active ? theme.accent : theme.panel,
+                                  color: active ? theme.accentInk : theme.text,
+                                  border: `1px solid ${active ? theme.accent : theme.border}`,
+                                }}
+                                title={grp.description}
+                              >
+                                {grp.shortLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="text-[10px]" style={{color: theme.muted}}>
+                          {TRANSLATION_GROUP_OPTIONS.find((g) => g.id === activeTranslationGroup)?.description}
+                        </div>
+                      </div>
+                    )}
+
+                    {onChangeGlobalLang && (
+                      <div className="space-y-1.5 border-t pt-2.5" style={{borderColor: theme.border}}>
+                        <div className="text-[10px] font-semibold uppercase tracking-wide" style={{color: theme.muted}}>
+                          Aksara / Kode Bahasa Target
+                        </div>
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                          {TARGET_LANG_OPTIONS.map((opt) => {
+                            const active = activeLangCode === opt.code;
+                            return (
+                              <button
+                                key={opt.code}
+                                type="button"
+                                disabled={savingGlobalFocus}
+                                onClick={() => onChangeGlobalLang(opt.code)}
+                                className="flex flex-col items-start rounded px-2.5 py-2 text-left transition-colors disabled:opacity-60"
+                                style={{
+                                  backgroundColor: active ? theme.accent : theme.panel,
+                                  color: active ? theme.accentInk : theme.text,
+                                  border: `1px solid ${active ? theme.accent : theme.border}`,
+                                }}
+                              >
+                                <span className="text-[11px] font-bold">{opt.label}</span>
+                                <span
+                                  className="font-lontara text-[10px]"
+                                  style={{opacity: active ? 0.9 : 0.7}}
+                                >
+                                  {opt.scriptSample}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </>

@@ -3,9 +3,85 @@ import type {
   LanguageOption,
   PalettePreset,
   ProjectSummary,
+  TargetLangCode,
   ThemeConfig,
+  TranslationGroupId,
   TranslationMessage,
 } from '../types';
+
+export const TRANSLATION_GROUP_OPTIONS: Array<{
+  id: TranslationGroupId;
+  label: string;
+  shortLabel: string;
+  description: string;
+}> = [
+  {
+    id: 'mediawiki',
+    label: 'MediaWiki Core',
+    shortLabel: 'MediaWiki Core',
+    description: 'Antarmuka inti Wikipedia Bugis, Wikikamus, dan proyek wiki.',
+  },
+  {
+    id: 'ext-visualeditor',
+    label: 'VisualEditor',
+    shortLabel: 'VisualEditor',
+    description: 'Editor visual WYSIWYG tanpa harus menghafal markup wiki.',
+  },
+  {
+    id: 'ext-mobilefrontend',
+    label: 'MobileFrontend',
+    shortLabel: 'Mobile',
+    description: 'Tampilan seluler Wikipedia dan proyek Wikimedia di ponsel.',
+  },
+  {
+    id: 'ext-echo',
+    label: 'Echo (Notifikasi)',
+    shortLabel: 'Echo',
+    description: 'Notifikasi suntingan, diskusi, dan ucapan terima kasih.',
+  },
+];
+
+export const TARGET_LANG_OPTIONS: Array<{
+  code: TargetLangCode;
+  label: string;
+  shortLabel: string;
+  scriptSample: string;
+  description: string;
+}> = [
+  {
+    code: 'bug',
+    label: 'Bugis Latin (bug)',
+    shortLabel: 'Latin (bug)',
+    scriptSample: 'Basa Ugi',
+    description: 'Terjemahan Bahasa Bugis menggunakan alfabet Latin.',
+  },
+  {
+    code: 'bug-bugi',
+    label: 'Bugis Lontara (bug-bugi)',
+    shortLabel: 'Lontara (bug-bugi)',
+    scriptSample: 'ᨅᨔ ᨕᨘᨁᨗ',
+    description: 'Terjemahan Bahasa Bugis dalam Aksara Lontara (U+1A00–U+1A1F).',
+  },
+];
+
+export function normalizeTranslationGroup(raw: unknown): TranslationGroupId {
+  if (
+    raw === 'ext-visualeditor' ||
+    raw === 'ext-mobilefrontend' ||
+    raw === 'ext-echo' ||
+    raw === 'mediawiki'
+  ) {
+    return raw;
+  }
+  return 'mediawiki';
+}
+
+export function normalizeTargetLangCode(raw: unknown): TargetLangCode {
+  if (raw === 'bug-bugi' || raw === 'bug') {
+    return raw;
+  }
+  return 'bug';
+}
 
 export const LONTARA_CHIPS = [
   {char: 'ᨅ', label: 'ba'},
@@ -40,6 +116,17 @@ export const LANGUAGES: LanguageOption[] = [
     isPrimary: true,
     sampleCompletion: 34.2,
     sampleTranslated: 1094,
+    sampleTotal: 3200,
+  },
+  {
+    code: 'bug-bugi',
+    name: 'Bahasa Bugis (Lontara)',
+    nativeName: 'ᨅᨔ ᨕᨘᨁᨗ',
+    scriptNote: 'Terjemahan khusus Aksara Lontara Bugis (U+1A00–U+1A1F).',
+    region: 'Sulawesi Selatan',
+    isPrimary: true,
+    sampleCompletion: 18.0,
+    sampleTranslated: 576,
     sampleTotal: 3200,
   },
   {

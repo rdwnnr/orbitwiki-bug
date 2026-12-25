@@ -10,6 +10,14 @@ export type CustomizerTab = 'theme' | 'dialog' | 'buttons' | 'css' | 'export';
 
 export type UserRole = 'atmin' | 'admin' | 'user';
 
+export type TranslationGroupId =
+  | 'mediawiki'
+  | 'ext-visualeditor'
+  | 'ext-mobilefrontend'
+  | 'ext-echo';
+
+export type TargetLangCode = 'bug' | 'bug-bugi';
+
 export interface LanguageOption {
   code: string;
   name: string;

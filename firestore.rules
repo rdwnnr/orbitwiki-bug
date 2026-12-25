@@ -251,28 +251,40 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTranslationGroup(g) {
+      return g is string && g in ['mediawiki', 'ext-visualeditor', 'ext-mobilefrontend', 'ext-echo'];
+    }
+
+    function isValidTargetLangCode(code) {
+      return code is string && code in ['bug', 'bug-bugi'];
+    }
+
     function isValidStationSettings(data) {
       return data.keys().hasAll(['stationLogoUrl', 'stationName', 'updatedAt'])
-        && data.keys().hasOnly(['stationLogoUrl', 'stationName', 'theme', 'uiTitles', 'lontaraFont', 'showStaffInLeaderboard', 'updatedAt'])
+        && data.keys().hasOnly(['stationLogoUrl', 'stationName', 'theme', 'uiTitles', 'lontaraFont', 'showStaffInLeaderboard', 'activeTranslationGroup', 'activeLangCode', 'updatedAt'])
         && data.stationLogoUrl is string && data.stationLogoUrl.size() <= 350000
         && data.stationName is string && data.stationName.size() >= 1 && data.stationName.size() <= 60
         && (!('theme' in data) || isValidGlobalTheme(data.theme))
         && (!('uiTitles' in data) || isValidUiTitles(data.uiTitles))
         && (!('lontaraFont' in data) || data.lontaraFont == null || isValidLontaraFont(data.lontaraFont))
         && (!('showStaffInLeaderboard' in data) || data.showStaffInLeaderboard is bool)
+        && (!('activeTranslationGroup' in data) || isValidTranslationGroup(data.activeTranslationGroup))
+        && (!('activeLangCode' in data) || isValidTargetLangCode(data.activeLangCode))
         && data.updatedAt is timestamp;
     }
 
     function isValidStationSettingsUpdate() {
       let keys = incoming().diff(existing()).affectedKeys();
       return incoming().updatedAt == request.time
-        && keys.hasOnly(['stationLogoUrl', 'stationName', 'theme', 'uiTitles', 'lontaraFont', 'showStaffInLeaderboard', 'updatedAt'])
+        && keys.hasOnly(['stationLogoUrl', 'stationName', 'theme', 'uiTitles', 'lontaraFont', 'showStaffInLeaderboard', 'activeTranslationGroup', 'activeLangCode', 'updatedAt'])
         && (!keys.hasAny(['stationLogoUrl']) || (incoming().stationLogoUrl is string && incoming().stationLogoUrl.size() <= 350000))
         && (!keys.hasAny(['stationName']) || (incoming().stationName is string && incoming().stationName.size() >= 1 && incoming().stationName.size() <= 60))
         && (!keys.hasAny(['theme']) || isValidGlobalTheme(incoming().theme))
         && (!keys.hasAny(['uiTitles']) || isValidUiTitles(incoming().uiTitles))
         && (!keys.hasAny(['lontaraFont']) || incoming().lontaraFont == null || isValidLontaraFont(incoming().lontaraFont))
-        && (!keys.hasAny(['showStaffInLeaderboard']) || incoming().showStaffInLeaderboard is bool);
+        && (!keys.hasAny(['showStaffInLeaderboard']) || incoming().showStaffInLeaderboard is bool)
+        && (!keys.hasAny(['activeTranslationGroup']) || isValidTranslationGroup(incoming().activeTranslationGroup))
+        && (!keys.hasAny(['activeLangCode']) || isValidTargetLangCode(incoming().activeLangCode));
     }
 
     function isValidPublicText(data, textId) {

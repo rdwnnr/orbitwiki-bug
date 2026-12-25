@@ -412,6 +412,16 @@
           "type": "boolean",
           "description": "Menampilkan atau menyembunyikan akun atmin/admin pada urutan leaderboard."
         },
+        "activeTranslationGroup": {
+          "type": "string",
+          "enum": ["mediawiki", "ext-visualeditor", "ext-mobilefrontend", "ext-echo"],
+          "description": "Grup terjemahan global yang dikunci oleh atmin untuk semua pengguna."
+        },
+        "activeLangCode": {
+          "type": "string",
+          "enum": ["bug", "bug-bugi"],
+          "description": "Bahasa/aksara target terjemahan global (Latin bug atau Lontara bug-bugi)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"

@@ -5,13 +5,21 @@ import {
   Check,
   ExternalLink,
   Languages,
+  Lock,
   RefreshCw,
   Search,
   Sparkles,
   X,
 } from 'lucide-react';
 import {getButtonLabel} from '../data/buttonLabels';
-import {INDONESIAN_REFERENCE_LANGUAGES, LANGUAGES, PROJECTS} from '../data/presets';
+import {
+  INDONESIAN_REFERENCE_LANGUAGES,
+  LANGUAGES,
+  LONTARA_CHIPS,
+  PROJECTS,
+  TARGET_LANG_OPTIONS,
+  TRANSLATION_GROUP_OPTIONS,
+} from '../data/presets';
 import type {
   AnomalyPhase,
   CustomContent,
@@ -21,6 +29,7 @@ import type {
   SubmissionChannel,
   SubmissionRecord,
   SubmissionSyncInfo,
+  TargetLangCode,
   ThemeConfig,
   TranslationMessage,
   UiTitleKey,
@@ -51,6 +60,9 @@ interface RoomDrawerProps {
   onChangeRoom: (room: RoomId) => void;
   onSelectLanguage: (code: string) => void;
   onChangeGroup: (groupId: string) => void;
+  onChangeTargetLang?: (code: TargetLangCode) => void;
+  savingGlobalFocus?: boolean;
+  lontaraFontFamily?: string | null;
   onRefreshMessages: () => void;
   onSaveDraft: (
     message: TranslationMessage,
@@ -102,6 +114,9 @@ export const RoomDrawer: React.FC<RoomDrawerProps> = ({
   onChangeRoom,
   onSelectLanguage,
   onChangeGroup,
+  onChangeTargetLang,
+  savingGlobalFocus = false,
+  lontaraFontFamily = null,
   onRefreshMessages,
   onSaveDraft,
   onCopyBeforeOfficial,
@@ -141,7 +156,13 @@ export const RoomDrawer: React.FC<RoomDrawerProps> = ({
   const refCacheRef = useRef<Map<string, {status: 'found' | 'missing'; text: string}>>(new Map());
 
   const headingFont = theme.fontMode === 'pixel_clean' ? 'font-pixel' : 'font-sans font-bold';
-  const isBugis = activeLang.code === 'bug';
+  const isLontaraMode = activeLang.code === 'bug-bugi';
+  const isBugis = activeLang.code === 'bug' || isLontaraMode;
+  const activeGroupMeta =
+    TRANSLATION_GROUP_OPTIONS.find((g) => g.id === selectedGroup) || TRANSLATION_GROUP_OPTIONS[0];
+  const activeLangMeta =
+    TARGET_LANG_OPTIONS.find((l) => l.code === (isLontaraMode ? 'bug-bugi' : 'bug')) ||
+    TARGET_LANG_OPTIONS[0];
   const btn = (id: string) => getButtonLabel(publicTexts, id);
 
   const roomMeta = activeRoom === 'anomaly'
@@ -567,42 +588,108 @@ export const RoomDrawer: React.FC<RoomDrawerProps> = ({
         {/* ==================== LAB MEDIAWIKI ==================== */}
         {activeRoom === 'mediawiki' && (
           <>
-            {/* Priority group switcher */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                {id: 'mediawiki', label: 'MediaWiki Core'},
-                {id: 'ext-visualeditor', label: 'VisualEditor'},
-                {id: 'ext-mobilefrontend', label: 'Mobile'},
-                {id: 'ext-echo', label: 'Echo'},
-              ].map((grp) => {
-                const active = selectedGroup === grp.id;
-                return (
+            {/* Global Priority Group & Script Control (Atmin interactive, Non-Atmin locked) */}
+            {isAdmin ? (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {TRANSLATION_GROUP_OPTIONS.map((grp) => {
+                    const active = selectedGroup === grp.id;
+                    return (
+                      <button
+                        key={grp.id}
+                        type="button"
+                        disabled={savingGlobalFocus}
+                        onClick={() => onChangeGroup(grp.id)}
+                        className="whitespace-nowrap rounded px-2.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-60"
+                        style={{
+                          backgroundColor: active ? theme.accent : theme.surface,
+                          color: active ? theme.accentInk : theme.text,
+                        }}
+                        title={`Kunci global untuk semua pengguna: ${grp.label}`}
+                      >
+                        {grp.shortLabel}
+                      </button>
+                    );
+                  })}
                   <button
-                    key={grp.id}
                     type="button"
-                    onClick={() => onChangeGroup(grp.id)}
-                    className="whitespace-nowrap rounded px-2.5 py-1.5 text-xs font-medium transition-colors"
-                    style={{
-                      backgroundColor: active ? theme.accent : theme.surface,
-                      color: active ? theme.accentInk : theme.text,
-                    }}
+                    onClick={onRefreshMessages}
+                    disabled={messagesLoading}
+                    className="ml-auto flex items-center gap-1 rounded px-2.5 py-1.5 text-xs font-medium disabled:opacity-50"
+                    style={{backgroundColor: theme.surface, color: theme.text}}
+                    title="Tarik ulang pesan live dari translatewiki.net"
                   >
-                    {grp.label}
+                    <RefreshCw className={`h-3.5 w-3.5 ${messagesLoading ? 'animate-spin' : ''}`} />
+                    {btn('btn_sync_messages')}
                   </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={onRefreshMessages}
-                disabled={messagesLoading}
-                className="ml-auto flex items-center gap-1 rounded px-2.5 py-1.5 text-xs font-medium disabled:opacity-50"
-                style={{backgroundColor: theme.surface, color: theme.text}}
-                title="Tarik ulang pesan live dari translatewiki.net"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${messagesLoading ? 'animate-spin' : ''}`} />
-                {btn('btn_sync_messages')}
-              </button>
-            </div>
+                </div>
+
+                {onChangeTargetLang && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-semibold" style={{color: theme.muted}}>
+                      Target global:
+                    </span>
+                    {TARGET_LANG_OPTIONS.map((opt) => {
+                      const active = activeLang.code === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          disabled={savingGlobalFocus}
+                          onClick={() => onChangeTargetLang(opt.code)}
+                          className="inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-60"
+                          style={{
+                            backgroundColor: active ? theme.accent : theme.surface,
+                            color: active ? theme.accentInk : theme.text,
+                            border: `1px solid ${active ? theme.accent : theme.border}`,
+                          }}
+                        >
+                          <span>{opt.shortLabel}</span>
+                          {opt.code === 'bug-bugi' && (
+                            <span
+                              className="font-lontara text-[10px]"
+                              style={lontaraFontFamily ? {fontFamily: `"${lontaraFontFamily}", sans-serif`} : undefined}
+                            >
+                              {opt.scriptSample}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div
+                  className="inline-flex min-w-0 items-center gap-1.5 rounded px-2.5 py-1.5 text-xs"
+                  style={{
+                    backgroundColor: theme.surface,
+                    color: theme.text,
+                    border: `1px solid ${theme.border}`,
+                  }}
+                  title="Grup & aksara terjemahan dikunci secara global oleh Atmin"
+                >
+                  <Lock className="h-3.5 w-3.5 shrink-0" style={{color: theme.accent}} />
+                  <span className="font-semibold">{activeGroupMeta.shortLabel}</span>
+                  <span style={{color: theme.muted}}>·</span>
+                  <span className="truncate font-semibold" style={{color: theme.accent}}>
+                    {activeLangMeta.shortLabel}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={onRefreshMessages}
+                  disabled={messagesLoading}
+                  className="flex shrink-0 items-center gap-1 rounded px-2.5 py-1.5 text-xs font-medium disabled:opacity-50"
+                  style={{backgroundColor: theme.surface, color: theme.text}}
+                  title="Tarik ulang pesan live dari translatewiki.net"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${messagesLoading ? 'animate-spin' : ''}`} />
+                  {btn('btn_sync_messages')}
+                </button>
+              </div>
+            )}
 
             <div className="flex items-center justify-between gap-2 text-xs" style={{color: theme.muted}}>
               <span>
@@ -767,34 +854,80 @@ export const RoomDrawer: React.FC<RoomDrawerProps> = ({
 
                       {/* Direct Focused Translation Input */}
                       <div className="space-y-2 pt-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px]" style={{color: theme.muted}}>
-                            Pintasan ejaan Bugis:
-                          </span>
-                          <div className="flex items-center gap-1">
-                            {(['é', 'nng', 'nny'] as const).map((tok) => (
-                              <button
-                                key={tok}
-                                type="button"
-                                onClick={() => insertInlineToken(tok)}
-                                className="rounded px-2 py-0.5 font-mono text-[11px] font-bold hover:opacity-85"
-                                style={{backgroundColor: theme.panel, color: theme.accent, border: `1px solid ${theme.border}`}}
-                              >
-                                {tok}
-                              </button>
-                            ))}
+                        {isLontaraMode ? (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold" style={{color: theme.accent}}>
+                                Papan Aksara Lontara (bug-bugi):
+                              </span>
+                              <span className="text-[10px]" style={{color: theme.muted}}>
+                                Ketuk untuk menyisipkan
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {LONTARA_CHIPS.map((chip) => (
+                                <button
+                                  key={chip.char}
+                                  type="button"
+                                  onClick={() => insertInlineToken(chip.char)}
+                                  className="inline-flex min-w-[30px] flex-col items-center rounded px-1.5 py-1 transition-opacity hover:opacity-85"
+                                  style={{
+                                    backgroundColor: theme.panel,
+                                    color: theme.text,
+                                    border: `1px solid ${theme.border}`,
+                                  }}
+                                  title={`${chip.label} (${chip.char})`}
+                                >
+                                  <span
+                                    className="font-lontara text-sm leading-none"
+                                    style={lontaraFontFamily ? {fontFamily: `"${lontaraFontFamily}", sans-serif`} : undefined}
+                                  >
+                                    {chip.char}
+                                  </span>
+                                  <span className="mt-0.5 text-[8px] font-mono" style={{color: theme.muted}}>
+                                    {chip.label}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                        </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px]" style={{color: theme.muted}}>
+                              Pintasan ejaan Bugis:
+                            </span>
+                            <div className="flex items-center gap-1">
+                              {(['é', 'nng', 'nny'] as const).map((tok) => (
+                                <button
+                                  key={tok}
+                                  type="button"
+                                  onClick={() => insertInlineToken(tok)}
+                                  className="rounded px-2 py-0.5 font-mono text-[11px] font-bold hover:opacity-85"
+                                  style={{backgroundColor: theme.panel, color: theme.accent, border: `1px solid ${theme.border}`}}
+                                >
+                                  {tok}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                         <textarea
                           rows={3}
                           value={editorText}
                           onChange={(e) => setEditorText(e.target.value)}
-                          placeholder={`Tulis terjemahan ${activeLang.name}...`}
+                          placeholder={
+                            isLontaraMode
+                              ? 'Tulis terjemahan dalam Aksara Lontara (ᨅᨔ ᨕᨘᨁᨗ)...'
+                              : `Tulis terjemahan ${activeLang.name}...`
+                          }
                           className="w-full rounded p-2.5 text-sm font-lontara outline-none"
                           style={{
                             backgroundColor: theme.panel,
                             color: theme.text,
                             border: `1.5px solid ${theme.accent}`,
+                            ...(isLontaraMode && lontaraFontFamily
+                              ? {fontFamily: `"${lontaraFontFamily}", sans-serif`, fontSize: '16px'}
+                              : {}),
                           }}
                         />
                         <div className="space-y-1.5">
@@ -919,29 +1052,41 @@ export const RoomDrawer: React.FC<RoomDrawerProps> = ({
               </div>
               <div className="grid grid-cols-1 gap-1.5">
                 {LANGUAGES.map((lang) => {
-                  const isBugLang = lang.code === 'bug';
+                  const isBugLang = lang.code === 'bug' || lang.code === 'bug-bugi';
                   if (isBugLang) {
+                    const isCurrentActive = activeLang.code === lang.code;
                     return (
                       <button
                         key={lang.code}
                         type="button"
-                        onClick={() => onSelectLanguage('bug')}
+                        onClick={() => onSelectLanguage(lang.code)}
                         className="flex min-h-[44px] items-center justify-between gap-2 rounded px-3 py-2 text-left transition-opacity hover:opacity-90"
                         style={{
-                          backgroundColor: theme.accent,
-                          color: theme.accentInk,
+                          backgroundColor: isCurrentActive ? theme.accent : theme.surface,
+                          color: isCurrentActive ? theme.accentInk : theme.text,
+                          border: `1px solid ${isCurrentActive ? theme.accent : theme.border}`,
                         }}
                       >
                         <div className="min-w-0">
                           <div className="truncate text-sm font-semibold">
-                            {lang.name} · Fokus Aplikasi Ini
+                            {lang.name}{isCurrentActive ? ' · Aktif Global' : ''}
                           </div>
-                          <div className="truncate text-xs font-lontara" style={{color: theme.accentInk, opacity: 0.85}}>
+                          <div
+                            className="truncate text-xs font-lontara"
+                            style={{
+                              color: isCurrentActive ? theme.accentInk : theme.muted,
+                              opacity: isCurrentActive ? 0.9 : 1,
+                              ...(lang.code === 'bug-bugi' && lontaraFontFamily
+                                ? {fontFamily: `"${lontaraFontFamily}", sans-serif`}
+                                : {}),
+                            }}
+                          >
                             {lang.nativeName}
                           </div>
                         </div>
-                        <span className="shrink-0 font-mono text-xs tabular-nums">
-                          {lang.code} · Aktif
+                        <span className="inline-flex shrink-0 items-center gap-1 font-mono text-xs tabular-nums">
+                          {!isAdmin && !isCurrentActive && <Lock className="h-3 w-3 opacity-60" />}
+                          {lang.code}
                         </span>
                       </button>
                     );
@@ -979,8 +1124,8 @@ export const RoomDrawer: React.FC<RoomDrawerProps> = ({
                 e.preventDefault();
                 const cleaned = langInput.trim().toLowerCase();
                 if (/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(cleaned)) {
-                  if (cleaned === 'bug') {
-                    onSelectLanguage('bug');
+                  if (cleaned === 'bug' || cleaned === 'bug-bugi') {
+                    onSelectLanguage(cleaned);
                   } else {
                     window.open(buildTranslateWikiUrl(cleaned), '_blank', 'noopener,noreferrer');
                   }
