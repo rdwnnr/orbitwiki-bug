@@ -70,11 +70,11 @@ export const ROOM_ZONES: RoomZone[] = [
     tw: 10,
     th: 6,
     spawnX: 15 * TILE_SIZE,
-    spawnY: 5 * TILE_SIZE,
+    spawnY: 5.8 * TILE_SIZE,
     patrolPoints: [
-      {x: 12.5 * TILE_SIZE, y: 4.5 * TILE_SIZE},
-      {x: 17.5 * TILE_SIZE, y: 4.5 * TILE_SIZE},
-      {x: 15 * TILE_SIZE, y: 6.8 * TILE_SIZE},
+      {x: 12 * TILE_SIZE, y: 4.5 * TILE_SIZE},
+      {x: 18 * TILE_SIZE, y: 4.5 * TILE_SIZE},
+      {x: 15 * TILE_SIZE, y: 5.8 * TILE_SIZE},
     ],
     badgeColor: '#fbbf24',
   },
@@ -146,7 +146,7 @@ export const ANOMALY_WAYPOINTS: Array<{x: number; y: number}> = [
   {x: 8.5 * TILE_SIZE, y: 9.2 * TILE_SIZE},
   {x: 21.5 * TILE_SIZE, y: 9.2 * TILE_SIZE},
   {x: 15 * TILE_SIZE, y: 9.5 * TILE_SIZE},
-  {x: 15 * TILE_SIZE, y: 7.2 * TILE_SIZE},
+  {x: 15 * TILE_SIZE, y: 8.6 * TILE_SIZE},
   {x: 13 * TILE_SIZE, y: 11.6 * TILE_SIZE},
   {x: 17.5 * TILE_SIZE, y: 11.6 * TILE_SIZE},
   {x: 6 * TILE_SIZE, y: 6.2 * TILE_SIZE},
@@ -160,7 +160,7 @@ export const PROPS: PropItem[] = [
   {kind: 'plant', tx: 1, ty: 7, tw: 1, th: 1, solid: true},
 
   // Anjungan Utama (top-center cupola & holotable)
-  {kind: 'holotable', tx: 14, ty: 5, tw: 2, th: 1, solid: true, room: 'home'},
+  {kind: 'holotable', tx: 14, ty: 4, tw: 2, th: 1, solid: true, room: 'home'},
   {kind: 'plant', tx: 11, ty: 2, tw: 1, th: 1, solid: true},
   {kind: 'plant', tx: 18, ty: 2, tw: 1, th: 1, solid: true},
 
@@ -169,23 +169,23 @@ export const PROPS: PropItem[] = [
   {kind: 'server', tx: 26, ty: 2, tw: 2, th: 1, solid: true, room: 'languages'},
   {kind: 'plant', tx: 28, ty: 7, tw: 1, th: 1, solid: true},
 
-  // Ruang Statistik (bottom-left)
-  {kind: 'server', tx: 2, ty: 10, tw: 2, th: 1, solid: true, room: 'stats'},
-  {kind: 'desk', tx: 5, ty: 11, tw: 3, th: 1, solid: true, room: 'stats'},
+  // Ruang Statistik (bottom-left — clear of north wall y=10 & doorway x=5..6)
+  {kind: 'server', tx: 2, ty: 11, tw: 2, th: 1, solid: true, room: 'stats'},
+  {kind: 'desk', tx: 7, ty: 11, tw: 2, th: 1, solid: true, room: 'stats'},
   {kind: 'plant', tx: 1, ty: 14, tw: 1, th: 1, solid: true},
 
-  // Dek Panduan & Lounge (bottom-right)
-  {kind: 'books', tx: 22, ty: 10, tw: 3, th: 1, solid: true, room: 'guide'},
-  {kind: 'coffee', tx: 26, ty: 10, tw: 2, th: 1, solid: true, room: 'guide'},
+  // Dek Panduan & Lounge (bottom-right — clear of north wall y=10 & doorway x=23..24)
+  {kind: 'books', tx: 20, ty: 11, tw: 2, th: 1, solid: true, room: 'guide'},
+  {kind: 'coffee', tx: 26, ty: 11, tw: 2, th: 1, solid: true, room: 'guide'},
   {kind: 'plant', tx: 28, ty: 14, tw: 1, th: 1, solid: true},
 
   // Lower central observatory lounge plants
   {kind: 'plant', tx: 12, ty: 15, tw: 1, th: 1, solid: true},
   {kind: 'plant', tx: 17, ty: 15, tw: 1, th: 1, solid: true},
 
-  // Central corridor wall: Papan Mading & Papan Leaderboard side-by-side
-  {kind: 'mading', tx: 6, ty: 8, tw: 2, th: 1, solid: true, action: 'mading'},
-  {kind: 'leaderboard_board', tx: 8, ty: 8, tw: 2, th: 1, solid: true, action: 'leaderboard'},
+  // Central station wall kiosk: Papan Mading & Papan Leaderboard dead-center side-by-side
+  {kind: 'mading', tx: 13, ty: 7, tw: 2, th: 1, solid: true, action: 'mading'},
+  {kind: 'leaderboard_board', tx: 15, ty: 7, tw: 2, th: 1, solid: true, action: 'leaderboard'},
 ];
 
 export const MAP_GRID: TileType[][] = (() => {
@@ -248,6 +248,12 @@ export const MAP_GRID: TileType[][] = (() => {
     if (y !== 13) g[y][19] = 2;
   }
 
+  // Centered freestanding display wall for Papan Mading (13..14) & Papan Leaderboard (15..16)
+  // Leaves generous 3-tile-wide corridors on both sides (x=10..12 and x=17..19)
+  for (let x = 13; x <= 16; x++) {
+    g[7][x] = 2;
+  }
+
   // Open lower central lounge floor
   for (let x = 11; x <= 18; x++) {
     for (let y = 12; y <= 15; y++) {
@@ -259,14 +265,18 @@ export const MAP_GRID: TileType[][] = (() => {
     g[MAP_ROWS - 1][x] = 0;
   }
 
-  // Subtle central corridor carpet strip guiding the eye like a real GBA station
+  // Subtle central corridor carpet strip guiding the eye to the Mading/Leaderboard center wall
   for (let x = 4; x <= 25; x++) {
     g[9][x] = 4;
   }
-  for (let y = 6; y <= 14; y++) {
+  for (let y = 8; y <= 14; y++) {
     g[y][14] = 4;
     g[y][15] = 4;
   }
+  g[5][14] = 4;
+  g[5][15] = 4;
+  g[6][14] = 4;
+  g[6][15] = 4;
 
   return g;
 })();

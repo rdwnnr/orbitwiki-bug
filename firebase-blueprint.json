@@ -626,6 +626,83 @@
         }
       },
       "required": ["postId", "authorId", "authorName", "authorRole", "title", "body", "category", "pinned", "createdAt"]
+    },
+    "UiTranslationSuggestion": {
+      "title": "UiTranslationSuggestion",
+      "description": "Saran terjemahan bahasa Bugis untuk menu, tombol, teks teknis, dan penjelasan aplikasi yang diajukan pengguna.",
+      "type": "object",
+      "properties": {
+        "suggestionId": {
+          "type": "string"
+        },
+        "itemKey": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "enum": ["menu", "button", "technical", "explanation", "other"]
+        },
+        "sourceText": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "suggestedBugis": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "authorId": {
+          "type": "string"
+        },
+        "authorName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "authorRole": {
+          "type": "string",
+          "enum": ["user", "admin", "atmin"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "suggestionId",
+        "itemKey",
+        "category",
+        "sourceText",
+        "suggestedBugis",
+        "note",
+        "authorId",
+        "authorName",
+        "authorRole",
+        "status",
+        "reviewNote",
+        "reviewedBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -668,6 +745,10 @@
     "/madingPosts/{postId}": {
       "schema": { "$ref": "#/entities/MadingPost" },
       "description": "Topik singkat di Papan Mading ruang Orbit."
+    },
+    "/uiSuggestions/{suggestionId}": {
+      "schema": { "$ref": "#/entities/UiTranslationSuggestion" },
+      "description": "Usulan terjemahan bahasa Bugis dari pengguna untuk menu, tombol, istilah teknis, dan penjelasan aplikasi."
     }
   }
 }

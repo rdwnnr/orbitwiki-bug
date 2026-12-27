@@ -10,6 +10,8 @@ import {
   ClipboardList,
   Gift,
   HelpCircle,
+  Info,
+  Languages,
   LogIn,
   LogOut,
   MessageSquare,
@@ -40,6 +42,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import {AboutModal} from './components/AboutModal';
 import {AdminReportDashboard} from './components/AdminReportDashboard';
 import {ChatDrawer, buildChatThreadId, getSortedParticipants} from './components/ChatDrawer';
 import {CustomizerPanel} from './components/CustomizerPanel';
@@ -53,6 +56,7 @@ import {PromoRewardModal} from './components/PromoRewardModal';
 import {RewardsAdminDrawer, type RewardsTab} from './components/RewardsAdminDrawer';
 import {RoomDrawer} from './components/RoomDrawer';
 import {StationCanvas, type VirtualInput} from './components/StationCanvas';
+import {UiSuggestionsModal} from './components/UiSuggestionsModal';
 import {UsersProfileModal} from './components/UsersProfileModal';
 import {
   DEFAULT_CONTENT,
@@ -99,8 +103,11 @@ import type {
   ThemeConfig,
   TranslationGroupId,
   TranslationMessage,
+  UiSuggestionCategory,
+  UiSuggestionStatus,
   UiTitleKey,
   UiTitles,
+  UiTranslationSuggestion,
   UserProfile,
   UserRole,
 } from './types';
@@ -424,6 +431,10 @@ export default function App() {
   const [madingOpen, setMadingOpen] = useState(false);
   const [madingPosts, setMadingPosts] = useState<MadingPost[]>([]);
   const [madingLoading, setMadingLoading] = useState(true);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [uiSuggestionsOpen, setUiSuggestionsOpen] = useState(false);
+  const [uiSuggestions, setUiSuggestions] = useState<UiTranslationSuggestion[]>([]);
+  const [uiSuggestionsLoading, setUiSuggestionsLoading] = useState(true);
   const [nearBoard, setNearBoard] = useState<'mading' | 'leaderboard' | null>(null);
   const [hudOnlineTick, setHudOnlineTick] = useState(0);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -1875,6 +1886,176 @@ export default function App() {
       }
     },
     [firebaseUser, isAtmin, showToast, theme.soundEnabled],
+  );
+
+  // Public live community Bugis UI translation suggestions listener
+  useEffect(() => {
+    const suggestionsQuery = query(
+      collection(db, 'uiSuggestions'),
+      orderBy('createdAt', 'desc'),
+      limit(150),
+    );
+    const unsub = onSnapshot(
+      suggestionsQuery,
+      (snap) => {
+        const rows: UiTranslationSuggestion[] = snap.docs.map((docSnap) => {
+          const d = docSnap.data() as Record<string, unknown>;
+          const createdTs = d.createdAt;
+          const updatedTs = d.updatedAt;
+          const createdAtMs =
+            createdTs instanceof Timestamp
+              ? createdTs.toMillis()
+              : typeof createdTs === 'number'
+                ? createdTs
+                : Date.now();
+          const updatedAtMs =
+            updatedTs instanceof Timestamp
+              ? updatedTs.toMillis()
+              : typeof updatedTs === 'number'
+                ? updatedTs
+                : createdAtMs;
+          const catVal: UiSuggestionCategory =
+            d.category === 'menu' ||
+            d.category === 'button' ||
+            d.category === 'technical' ||
+            d.category === 'explanation' ||
+            d.category === 'other'
+              ? d.category
+              : 'other';
+          const statusVal: UiSuggestionStatus =
+            d.status === 'approved' || d.status === 'rejected' ? d.status : 'pending';
+          const roleVal: UserRole =
+            d.authorRole === 'atmin' || d.authorRole === 'admin' ? d.authorRole : 'user';
+          return {
+            suggestionId: typeof d.suggestionId === 'string' ? d.suggestionId : docSnap.id,
+            itemKey: typeof d.itemKey === 'string' ? d.itemKey : 'custom',
+            category: catVal,
+            sourceText: typeof d.sourceText === 'string' ? d.sourceText : '',
+            suggestedBugis: typeof d.suggestedBugis === 'string' ? d.suggestedBugis : '',
+            note: typeof d.note === 'string' ? d.note : '',
+            authorId: typeof d.authorId === 'string' ? d.authorId : '',
+            authorName: typeof d.authorName === 'string' ? d.authorName : 'Pengguna',
+            authorRole: roleVal,
+            status: statusVal,
+            reviewNote: typeof d.reviewNote === 'string' ? d.reviewNote : '',
+            reviewedBy: typeof d.reviewedBy === 'string' ? d.reviewedBy : '',
+            createdAtMs,
+            updatedAtMs,
+          };
+        });
+        setUiSuggestions(rows);
+        setUiSuggestionsLoading(false);
+      },
+      (error) => {
+        console.warn('UI suggestions listener:', error);
+        setUiSuggestionsLoading(false);
+      },
+    );
+    return unsub;
+  }, []);
+
+  const handleCreateUiSuggestion = useCallback(
+    async (payload: {
+      itemKey: string;
+      category: UiSuggestionCategory;
+      sourceText: string;
+      suggestedBugis: string;
+      note: string;
+    }): Promise<boolean> => {
+      if (!firebaseUser) {
+        showToast('Silakan masuk dengan Google untuk mengirim saran bahasa Bugis.');
+        return false;
+      }
+      if (isBlockedUser) {
+        showToast('Akunmu sedang dibatasi dan tidak dapat mengajukan saran.');
+        return false;
+      }
+      const suggestionId = `uis_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const authorRole: UserRole = isAtmin
+        ? 'atmin'
+        : userProfile?.role === 'admin'
+          ? 'admin'
+          : 'user';
+      const authorName = (
+        userProfile?.displayName ||
+        firebaseUser.displayName ||
+        'Kontributor'
+      )
+        .trim()
+        .slice(0, 80);
+      try {
+        await setDoc(doc(db, 'uiSuggestions', suggestionId), {
+          suggestionId,
+          itemKey: payload.itemKey.trim().slice(0, 100) || 'custom',
+          category: payload.category,
+          sourceText: payload.sourceText.trim().slice(0, 240),
+          suggestedBugis: payload.suggestedBugis.trim().slice(0, 240),
+          note: payload.note.trim().slice(0, 240),
+          authorId: firebaseUser.uid,
+          authorName: authorName || 'Kontributor',
+          authorRole,
+          status: 'pending',
+          reviewNote: '',
+          reviewedBy: '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        playSfx('save', theme.soundEnabled);
+        showToast('Saran terjemahan bahasa Bugis berhasil dikirim!');
+        return true;
+      } catch (err) {
+        console.error('Create UI suggestion error:', err);
+        showToast(`Gagal mengirim saran: ${formatFriendlyFirestoreError(err)}`);
+        return false;
+      }
+    },
+    [firebaseUser, isAtmin, isBlockedUser, showToast, theme.soundEnabled, userProfile],
+  );
+
+  const handleReviewUiSuggestion = useCallback(
+    async (
+      suggestionId: string,
+      decision: 'approved' | 'rejected',
+      reviewNote: string,
+    ) => {
+      if (!firebaseUser || !isReviewer) return;
+      const reviewerName = (
+        userProfile?.displayName ||
+        firebaseUser.displayName ||
+        (isAtmin ? 'Atmin' : 'Admin')
+      )
+        .trim()
+        .slice(0, 80);
+      try {
+        await updateDoc(doc(db, 'uiSuggestions', suggestionId), {
+          status: decision,
+          reviewNote: reviewNote.trim().slice(0, 240),
+          reviewedBy: reviewerName,
+          updatedAt: serverTimestamp(),
+        });
+        playSfx('save', theme.soundEnabled);
+        showToast(decision === 'approved' ? 'Saran terjemahan disetujui.' : 'Saran terjemahan ditolak.');
+      } catch (err) {
+        console.error('Review UI suggestion error:', err);
+        showToast(`Gagal menyimpan tinjauan: ${formatFriendlyFirestoreError(err)}`);
+      }
+    },
+    [firebaseUser, isAtmin, isReviewer, showToast, theme.soundEnabled, userProfile],
+  );
+
+  const handleDeleteUiSuggestion = useCallback(
+    async (suggestionId: string) => {
+      if (!firebaseUser) return;
+      try {
+        await deleteDoc(doc(db, 'uiSuggestions', suggestionId));
+        playSfx('close', theme.soundEnabled);
+        showToast('Saran terjemahan dihapus.');
+      } catch (err) {
+        console.error('Delete UI suggestion error:', err);
+        showToast(`Gagal menghapus saran: ${formatFriendlyFirestoreError(err)}`);
+      }
+    },
+    [firebaseUser, showToast, theme.soundEnabled],
   );
 
   const refreshAllSubmissions = useCallback(async () => {
@@ -3625,8 +3806,25 @@ export default function App() {
           )}
         </nav>
 
-        {/* Right: Tutorial help, Profile button, Points chip, Sign Out button, and admin theme trigger */}
+        {/* Right: About, Tutorial help, Profile button, Points chip, Sign Out button, and admin theme trigger */}
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setAboutOpen(true);
+              playSfx('open', theme.soundEnabled);
+            }}
+            className="flex h-8 w-8 items-center justify-center rounded transition-opacity hover:opacity-85"
+            style={{
+              backgroundColor: aboutOpen ? theme.accent : theme.surface,
+              color: aboutOpen ? theme.accentInk : theme.muted,
+              border: `1px solid ${theme.border}`,
+            }}
+            aria-label="Tentang Aplikasi"
+            title="Tentang Aplikasi OrbitWiki Bugis"
+          >
+            <Info className="h-4 w-4" />
+          </button>
           {!isBlockedUser && (
             <button
               type="button"
@@ -3763,6 +3961,34 @@ export default function App() {
                       >
                         <UserIcon className="h-3.5 w-3.5 shrink-0" style={{color: theme.accent}} />
                         <span>Profil Saya</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          setUiSuggestionsOpen(true);
+                          playSfx('open', theme.soundEnabled);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-left text-xs font-medium transition-colors hover:bg-white/10"
+                      >
+                        <Languages className="h-3.5 w-3.5 shrink-0" style={{color: theme.accent}} />
+                        <span>Saran Bahasa Bugis</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          setAboutOpen(true);
+                          playSfx('open', theme.soundEnabled);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded px-2.5 py-2 text-left text-xs font-medium transition-colors hover:bg-white/10"
+                      >
+                        <Info className="h-3.5 w-3.5 shrink-0" style={{color: theme.accent}} />
+                        <span>Tentang Aplikasi</span>
                       </button>
 
                       {isAtmin && (
@@ -3940,6 +4166,25 @@ export default function App() {
           <span>Glosari</span>
         </button>
       )}
+
+      <button
+        type="button"
+        onClick={() => {
+          setUiSuggestionsOpen(true);
+          playSfx('open', theme.soundEnabled);
+        }}
+        className="pixel-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold transition-transform hover:scale-[1.03]"
+        style={{
+          backgroundColor: theme.isLight ? 'rgba(255,255,255,0.92)' : 'rgba(15,23,42,0.88)',
+          color: theme.text,
+          borderColor: theme.border,
+        }}
+        aria-label="Saran Terjemahan Bahasa Bugis untuk UI"
+        title="Beri saran terjemahan bahasa Bugis untuk menu, tombol, istilah teknis & penjelasan"
+      >
+        <Languages className="h-3.5 w-3.5" style={{color: theme.accent}} />
+        <span>Saran Bugis</span>
+      </button>
 
       {/* Global Online Admin/Atmin visibility & quick-chat trigger */}
       <button
@@ -4696,6 +4941,48 @@ export default function App() {
           }}
           onClose={() => {
             setMadingOpen(false);
+            playSfx('close', theme.soundEnabled);
+          }}
+        />
+
+        {/* About App Modal */}
+        <AboutModal
+          open={aboutOpen}
+          theme={theme}
+          stationName={content.stationName}
+          stationLogoUrl={content.stationLogoUrl}
+          onOpenUiSuggestions={() => {
+            setAboutOpen(false);
+            setUiSuggestionsOpen(true);
+            playSfx('open', theme.soundEnabled);
+          }}
+          onClose={() => {
+            setAboutOpen(false);
+            playSfx('close', theme.soundEnabled);
+          }}
+        />
+
+        {/* Community Bugis UI Translation Suggestions Modal */}
+        <UiSuggestionsModal
+          open={uiSuggestionsOpen}
+          theme={theme}
+          suggestions={uiSuggestions}
+          loading={uiSuggestionsLoading}
+          currentUid={firebaseUser?.uid}
+          isReviewer={isReviewer}
+          isAtmin={isAtmin}
+          isSignedIn={Boolean(firebaseUser)}
+          inspectOnly={isBlockedUser}
+          lontaraFontFamily={lontaraFontFamily}
+          onCreateSuggestion={handleCreateUiSuggestion}
+          onReviewSuggestion={handleReviewUiSuggestion}
+          onDeleteSuggestion={handleDeleteUiSuggestion}
+          onSignIn={() => {
+            setUiSuggestionsOpen(false);
+            void handleSignIn();
+          }}
+          onClose={() => {
+            setUiSuggestionsOpen(false);
             playSfx('close', theme.soundEnabled);
           }}
         />

@@ -406,6 +406,41 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidUiSuggestionCategory(cat) {
+      return cat in ['menu', 'button', 'technical', 'explanation', 'other'];
+    }
+
+    function isValidUiSuggestionStatus(status) {
+      return status in ['pending', 'approved', 'rejected'];
+    }
+
+    function isValidUiSuggestion(data, suggestionId) {
+      return data.keys().hasAll([
+          'suggestionId', 'itemKey', 'category', 'sourceText', 'suggestedBugis',
+          'note', 'authorId', 'authorName', 'authorRole', 'status',
+          'reviewNote', 'reviewedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'suggestionId', 'itemKey', 'category', 'sourceText', 'suggestedBugis',
+          'note', 'authorId', 'authorName', 'authorRole', 'status',
+          'reviewNote', 'reviewedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.suggestionId is string && data.suggestionId == suggestionId && isValidId(data.suggestionId)
+        && data.itemKey is string && data.itemKey.size() >= 1 && data.itemKey.size() <= 100
+        && isValidUiSuggestionCategory(data.category)
+        && data.sourceText is string && data.sourceText.size() >= 1 && data.sourceText.size() <= 240
+        && data.suggestedBugis is string && data.suggestedBugis.size() >= 1 && data.suggestedBugis.size() <= 240
+        && data.note is string && data.note.size() <= 240
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && isValidChatRole(data.authorRole)
+        && isValidUiSuggestionStatus(data.status)
+        && data.reviewNote is string && data.reviewNote.size() <= 240
+        && data.reviewedBy is string && data.reviewedBy.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function chatParentData(threadId) {
       return get(/databases/$(database)/documents/chats/$(threadId)).data;
     }
@@ -766,6 +801,38 @@ service cloud.firestore {
       allow delete: if isVerified()
         && isValidId(postId)
         && (isAtmin() || existing().authorId == request.auth.uid);
+    }
+
+    // Community Bugis UI translation suggestions (public read, zero PII, verified write, reviewer triage)
+    match /uiSuggestions/{suggestionId} {
+      allow get: if isValidId(suggestionId);
+      allow list: if true;
+
+      allow create: if isVerified()
+        && isNotBlocked()
+        && isValidId(suggestionId)
+        && isValidUiSuggestion(incoming(), suggestionId)
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().reviewNote == ''
+        && incoming().reviewedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().authorRole == 'user'
+          || (incoming().authorRole == 'admin' && isReviewer())
+          || (incoming().authorRole == 'atmin' && isAtmin()));
+
+      allow update: if isReviewer()
+        && isValidId(suggestionId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNote', 'reviewedBy', 'updatedAt'])
+        && isValidUiSuggestionStatus(incoming().status)
+        && incoming().reviewNote is string && incoming().reviewNote.size() <= 240
+        && incoming().reviewedBy is string && incoming().reviewedBy.size() <= 80
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isVerified()
+        && isValidId(suggestionId)
+        && (isAtmin() || (existing().authorId == request.auth.uid && existing().status == 'pending'));
     }
   }
 }

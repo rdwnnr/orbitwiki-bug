@@ -326,3 +326,23 @@ export interface MadingPost {
   pinned: boolean;
   createdAtMs: number;
 }
+
+export type UiSuggestionCategory = 'menu' | 'button' | 'technical' | 'explanation' | 'other';
+export type UiSuggestionStatus = 'pending' | 'approved' | 'rejected';
+
+export interface UiTranslationSuggestion {
+  suggestionId: string;
+  itemKey: string;
+  category: UiSuggestionCategory;
+  sourceText: string;
+  suggestedBugis: string;
+  note: string;
+  authorId: string;
+  authorName: string;
+  authorRole: UserRole;
+  status: UiSuggestionStatus;
+  reviewNote: string;
+  reviewedBy: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}

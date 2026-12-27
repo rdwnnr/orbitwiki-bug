@@ -1102,6 +1102,13 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
         ctx.fillRect(s.x, s.y, s.size, s.size);
       }
 
+      // Helper for wall auto-tiling (connects vertical walls, horizontal walls, elbows & T-junctions cleanly)
+      const isSolidWallTile = (tx: number, ty: number) => {
+        if (tx < 0 || ty < 0 || tx >= MAP_COLS || ty >= MAP_ROWS) return false;
+        const t = MAP_GRID[ty][tx];
+        return t === 2 || t === 3;
+      };
+
       // Tile map
       for (let ty = 0; ty < MAP_ROWS; ty++) {
         for (let tx = 0; tx < MAP_COLS; tx++) {
@@ -1124,23 +1131,101 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
               ctx.fillRect(px, py + 7, TILE_SIZE, 2);
               ctx.globalAlpha = 1;
             }
+            // Subtle ambient drop shadow cast onto the floor below a south-facing wall
+            if (isSolidWallTile(tx, ty - 1)) {
+              ctx.fillStyle = th.isLight ? 'rgba(15,23,42,0.14)' : 'rgba(0,0,0,0.32)';
+              ctx.fillRect(px, py, TILE_SIZE, 3);
+            }
+            // Subtle shadow cast from a vertical wall on the left edge
+            if (isSolidWallTile(tx - 1, ty)) {
+              ctx.fillStyle = th.isLight ? 'rgba(15,23,42,0.08)' : 'rgba(0,0,0,0.2)';
+              ctx.fillRect(px, py, 2, TILE_SIZE);
+            }
           } else if (tile === 2) {
-            // Wall top + front bevel
-            ctx.fillStyle = th.wallFront;
-            ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
-            ctx.fillStyle = th.wallTop;
-            ctx.fillRect(px, py, TILE_SIZE, 8);
+            const wallN = isSolidWallTile(tx, ty - 1);
+            const wallS = isSolidWallTile(tx, ty + 1);
+            const wallW = isSolidWallTile(tx - 1, ty);
+            const wallE = isSolidWallTile(tx + 1, ty);
+
+            if (wallS) {
+              // Continuing vertical wall column or top of a junction/corner — solid top cap all the way down
+              ctx.fillStyle = th.wallTop;
+              ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+              // Inner subtle vertical ridge for architectural depth
+              ctx.fillStyle = th.isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.05)';
+              ctx.fillRect(px + 3, py, 1, TILE_SIZE);
+              ctx.fillRect(px + TILE_SIZE - 4, py, 1, TILE_SIZE);
+            } else {
+              // South-facing wall / bottom end-cap of vertical wall / central display wall
+              ctx.fillStyle = th.wallFront;
+              ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+              ctx.fillStyle = th.wallTop;
+              ctx.fillRect(px, py, TILE_SIZE, 8);
+              // Crisp top-to-front bevel seam
+              ctx.fillStyle = th.wallTrim;
+              ctx.fillRect(px, py + 7, TILE_SIZE, 1);
+              // Baseboard trim right where front facade meets floor
+              ctx.fillStyle = th.isLight ? 'rgba(15,23,42,0.28)' : 'rgba(0,0,0,0.45)';
+              ctx.fillRect(px, py + TILE_SIZE - 1, TILE_SIZE, 1);
+              // Subtle vertical panel groove on front facade
+              ctx.fillStyle = th.isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.04)';
+              ctx.fillRect(px, py + 8, 1, TILE_SIZE - 9);
+            }
+
+            // Connected outer edge trims (only drawn on exposed edges so corners & elbows fuse seamlessly!)
             ctx.fillStyle = th.wallTrim;
-            ctx.fillRect(px, py + 7, TILE_SIZE, 1);
-            ctx.fillRect(px, py, TILE_SIZE, 1);
+            if (!wallN) {
+              ctx.fillRect(px, py, TILE_SIZE, 1);
+            }
+            if (!wallW) {
+              ctx.fillRect(px, py, 1, wallS ? TILE_SIZE : 8);
+              ctx.fillStyle = th.isLight ? 'rgba(15,23,42,0.24)' : 'rgba(0,0,0,0.38)';
+              if (!wallS) ctx.fillRect(px, py + 8, 1, TILE_SIZE - 8);
+              ctx.fillStyle = th.wallTrim;
+            }
+            if (!wallE) {
+              ctx.fillRect(px + TILE_SIZE - 1, py, 1, wallS ? TILE_SIZE : 8);
+              ctx.fillStyle = th.isLight ? 'rgba(15,23,42,0.24)' : 'rgba(0,0,0,0.38)';
+              if (!wallS) ctx.fillRect(px + TILE_SIZE - 1, py + 8, 1, TILE_SIZE - 8);
+              ctx.fillStyle = th.wallTrim;
+            }
+            // Crisp corner notch fill when turning into an elbow (diagonal interior corner)
+            if (wallN && wallW && !isSolidWallTile(tx - 1, ty - 1)) {
+              ctx.fillStyle = th.wallTrim;
+              ctx.fillRect(px, py, 1, 1);
+            }
+            if (wallN && wallE && !isSolidWallTile(tx + 1, ty - 1)) {
+              ctx.fillStyle = th.wallTrim;
+              ctx.fillRect(px + TILE_SIZE - 1, py, 1, 1);
+            }
+            if (wallS && wallW && !isSolidWallTile(tx - 1, ty + 1)) {
+              ctx.fillStyle = th.wallTrim;
+              ctx.fillRect(px, py + TILE_SIZE - 1, 1, 1);
+            }
+            if (wallS && wallE && !isSolidWallTile(tx + 1, ty + 1)) {
+              ctx.fillStyle = th.wallTrim;
+              ctx.fillRect(px + TILE_SIZE - 1, py + TILE_SIZE - 1, 1, 1);
+            }
           } else if (tile === 3) {
-            // Cupola observation window frame
+            // Cupola observation window frame with proper left/right jambs meeting adjacent walls
+            const winW = MAP_GRID[ty][tx - 1] === 3;
+            const winE = MAP_GRID[ty][tx + 1] === 3;
             ctx.fillStyle = th.spaceBg;
-            ctx.fillRect(px, py + 2, TILE_SIZE, TILE_SIZE - 3);
+            ctx.fillRect(px, py + 2, TILE_SIZE, TILE_SIZE - 4);
             ctx.fillStyle = th.wallTrim;
             ctx.fillRect(px, py, TILE_SIZE, 2);
             ctx.fillRect(px, py + TILE_SIZE - 2, TILE_SIZE, 2);
-            ctx.fillRect(px, py, 1, TILE_SIZE);
+            if (!winW) {
+              ctx.fillRect(px, py, 2, TILE_SIZE);
+            } else {
+              // Subtle thin mullion between adjacent glass panes
+              ctx.fillStyle = 'rgba(148,163,184,0.28)';
+              ctx.fillRect(px, py + 2, 1, TILE_SIZE - 4);
+              ctx.fillStyle = th.wallTrim;
+            }
+            if (!winE) {
+              ctx.fillRect(px + TILE_SIZE - 2, py, 2, TILE_SIZE);
+            }
           }
         }
       }
