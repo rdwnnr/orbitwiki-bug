@@ -703,6 +703,26 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Presence": {
+      "title": "Presence",
+      "description": "Status online & koordinat gerakan real-time avatar pengguna di stasiun (x, y/z, arah, dan pose).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string", "maxLength": 60 },
+        "role": { "type": "string", "enum": ["user", "admin", "atmin"] },
+        "dialect": { "type": "string", "maxLength": 40 },
+        "suitColor": { "type": "string", "maxLength": 16 },
+        "x": { "type": "number", "minimum": 0, "maximum": 600 },
+        "y": { "type": "number", "minimum": 0, "maximum": 400 },
+        "z": { "type": "number", "minimum": 0, "maximum": 400 },
+        "dir": { "type": "string", "enum": ["up", "down", "left", "right"] },
+        "moving": { "type": "boolean" },
+        "pose": { "type": "string", "enum": ["idle", "walk", "interact"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "dialect", "suitColor", "x", "y", "dir", "moving", "updatedAt"]
     }
   },
   "firestore": {
@@ -749,6 +769,10 @@
     "/uiSuggestions/{suggestionId}": {
       "schema": { "$ref": "#/entities/UiTranslationSuggestion" },
       "description": "Usulan terjemahan bahasa Bugis dari pengguna untuk menu, tombol, istilah teknis, dan penjelasan aplikasi."
+    },
+    "/presence/{userId}": {
+      "schema": { "$ref": "#/entities/Presence" },
+      "description": "Posisi & pose avatar real-time pengguna yang sedang online (tanpa PII)."
     }
   }
 }

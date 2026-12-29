@@ -4,13 +4,14 @@ import type {
   AnomalyPhase,
   CustomContent,
   Direction,
+  PlayerPose,
   PresenceEntry,
   RoomId,
   ThemeConfig,
   UserProfile,
   UserRole,
 } from '../types';
-import {getUniqueUserColor, isUserDocOnline} from '../utils/userUtils';
+import {PRESENCE_TTL_MS, getUniqueUserColor, isUserDocOnline} from '../utils/userUtils';
 import {
   ANOMALY_WAYPOINTS,
   MAP_COLS,
@@ -45,6 +46,7 @@ interface StationCanvasProps {
   currentUserUid?: string;
   currentUserRole?: UserRole;
   currentUserLabel?: string;
+  playerPose?: PlayerPose;
   onSelectRoom: (room: RoomId) => void;
   onNearEntityChange: (entity: RoomId | null) => void;
   onNearBoardChange?: (board: 'mading' | 'leaderboard' | null) => void;
@@ -52,7 +54,14 @@ interface StationCanvasProps {
   onOpenLeaderboard?: () => void;
   madingCount?: number;
   onStepSound: () => void;
-  onPlayerMove?: (pos: {x: number; y: number; dir: Direction; moving: boolean}) => void;
+  onPlayerMove?: (pos: {
+    x: number;
+    y: number;
+    z: number;
+    dir: Direction;
+    moving: boolean;
+    pose: PlayerPose;
+  }) => void;
   onSelectOnlineUser?: (uid: string) => void;
 }
 
@@ -63,6 +72,7 @@ interface Actor {
   dir: Direction;
   walkFrame: number;
   moving: boolean;
+  pose?: PlayerPose;
   targetX: number;
   targetY: number;
   pauseTimer: number;
@@ -97,6 +107,7 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
   currentUserUid,
   currentUserRole = 'user',
   currentUserLabel,
+  playerPose,
   onSelectRoom,
   onNearEntityChange,
   onNearBoardChange,
@@ -121,8 +132,12 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
   const currentUserUidRef = useRef(currentUserUid);
   const currentUserRoleRef = useRef<UserRole>(currentUserRole);
   const currentUserLabelRef = useRef(currentUserLabel);
+  const playerPoseRef = useRef<PlayerPose | undefined>(playerPose);
   const madingCountRef = useRef(madingCount);
   const lastMoveReportRef = useRef(0);
+  const lastSentPosRef = useRef<{x: number; y: number}>({x: 240, y: 147});
+  const lastSentDirRef = useRef<Direction>('down');
+  const lastSentPoseRef = useRef<PlayerPose>('idle');
   const wasMovingRef = useRef(false);
   const remoteActorsRef = useRef<Map<string, Actor>>(new Map());
   const memberNpcsRef = useRef<Map<string, Actor>>(new Map());
@@ -147,6 +162,7 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
   currentUserUidRef.current = currentUserUid;
   currentUserRoleRef.current = currentUserRole;
   currentUserLabelRef.current = currentUserLabel;
+  playerPoseRef.current = playerPose;
   madingCountRef.current = madingCount;
   callbacksRef.current = {
     onSelectRoom,
@@ -621,6 +637,7 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
         isAdminCoat?: boolean;
         isRemoteUser?: boolean;
         isMemberNpc?: boolean;
+        pose?: PlayerPose;
         label?: string;
         highlight?: boolean;
       } = {},
@@ -870,6 +887,16 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
           // Green live presence dot above online player
           ctx.fillStyle = '#34d399';
           ctx.fillRect(gx - 1, gy + bob - 20, 2, 2);
+          if (opts.pose === 'interact') {
+            // Subtle animated interaction cue when remote user has a room/board open
+            const pulse = Math.floor(t * 4) % 3;
+            ctx.fillStyle = th.accent;
+            for (let i = 0; i < 3; i++) {
+              ctx.globalAlpha = i === pulse ? 1 : 0.35;
+              ctx.fillRect(gx + 3 + i * 2, gy + bob - 21, 1, 1);
+            }
+            ctx.globalAlpha = 1;
+          }
         } else if (opts.isMemberNpc) {
           // Subtle cyan/slate dot for registered-user roaming NPC
           ctx.fillStyle = '#94a3b8';
@@ -1023,17 +1050,34 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
         callbacksRef.current.onStepSound();
       }
 
-      // Throttled presence broadcast for online players (+ immediate stop update)
+      // Real-time throttled presence broadcast (~85ms while moving + immediate stop/start/dir/pose change)
       if (callbacksRef.current.onPlayerMove) {
+        const MOVE_SYNC_INTERVAL_MS = 85;
+        const effectivePose: PlayerPose =
+          playerPoseRef.current === 'interact' ? 'interact' : player.moving ? 'walk' : 'idle';
+        const rx = Math.round(player.x * 10) / 10;
+        const ry = Math.round(player.y * 10) / 10;
         const justStopped = wasMovingRef.current && !player.moving;
-        const interval = player.moving ? 700 : 15000;
-        if (justStopped || now - lastMoveReportRef.current > interval) {
+        const justStarted = !wasMovingRef.current && player.moving;
+        const dirChanged = player.dir !== lastSentDirRef.current;
+        const poseChanged = effectivePose !== lastSentPoseRef.current;
+        const movedDist = Math.hypot(rx - lastSentPosRef.current.x, ry - lastSentPosRef.current.y);
+        const shouldSendMoving =
+          player.moving && movedDist >= 0.4 && now - lastMoveReportRef.current >= MOVE_SYNC_INTERVAL_MS;
+        const shouldHeartbeat = now - lastMoveReportRef.current >= 15000;
+
+        if (justStopped || justStarted || poseChanged || dirChanged || shouldSendMoving || shouldHeartbeat) {
           lastMoveReportRef.current = now;
+          lastSentPosRef.current = {x: rx, y: ry};
+          lastSentDirRef.current = player.dir;
+          lastSentPoseRef.current = effectivePose;
           callbacksRef.current.onPlayerMove({
-            x: Math.round(player.x),
-            y: Math.round(player.y),
+            x: rx,
+            y: ry,
+            z: ry,
             dir: player.dir,
             moving: player.moving,
+            pose: effectivePose,
           });
         }
         wasMovingRef.current = player.moving;
@@ -1295,32 +1339,39 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
         onlineByDbMap.set(member.uid, isUserDocOnline(member, nowMs));
       }
 
-      // Remote online users (visible globally while online in central DB) with smooth lerp interpolation
+      // Remote online users (visible globally while online in /presence) with smooth exponential lerp
       const activeRemoteUids = new Set<string>();
+      const lerpBlend = 1 - Math.exp(-12 * dt);
       for (const remote of onlineUsersRef.current) {
         if (!remote || remote.uid === currentUserUidRef.current) continue;
-        if (remote.updatedAtMs && nowMs - remote.updatedAtMs > 120_000) continue;
+        if (remote.updatedAtMs && nowMs - remote.updatedAtMs > PRESENCE_TTL_MS) continue;
         if (onlineByDbMap.has(remote.uid) && !onlineByDbMap.get(remote.uid)) continue;
         activeRemoteUids.add(remote.uid);
+
+        const targetX = remote.x;
+        const targetY = typeof remote.z === 'number' && Number.isFinite(remote.z) ? remote.z : remote.y;
+        const remotePose: PlayerPose = remote.pose || (remote.moving ? 'walk' : 'idle');
 
         let remoteActor = remoteActorsRef.current.get(remote.uid);
         if (!remoteActor) {
           remoteActor = {
             id: 'player',
-            x: remote.x,
-            y: remote.y,
+            x: targetX,
+            y: targetY,
             dir: remote.dir || 'down',
             walkFrame: 0,
-            moving: remote.moving,
-            targetX: remote.x,
-            targetY: remote.y,
+            moving: remotePose === 'walk' || remote.moving,
+            pose: remotePose,
+            targetX,
+            targetY,
             pauseTimer: 0,
             patrolIndex: 0,
           };
           remoteActorsRef.current.set(remote.uid, remoteActor);
         } else {
-          remoteActor.targetX = remote.x;
-          remoteActor.targetY = remote.y;
+          remoteActor.targetX = targetX;
+          remoteActor.targetY = targetY;
+          remoteActor.pose = remotePose;
           const dx = remoteActor.targetX - remoteActor.x;
           const dy = remoteActor.targetY - remoteActor.y;
           const dist = Math.hypot(dx, dy);
@@ -1328,21 +1379,20 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
             // Snap if jump is very large (e.g. teleport or first sync after tab background)
             remoteActor.x = remoteActor.targetX;
             remoteActor.y = remoteActor.targetY;
-            remoteActor.moving = remote.moving;
+            remoteActor.moving = remotePose === 'walk' || remote.moving;
             remoteActor.dir = remote.dir || 'down';
-          } else if (dist > 0.6) {
-            const blend = Math.min(1, dt * 7);
-            remoteActor.x += dx * blend;
-            remoteActor.y += dy * blend;
+          } else if (dist > 0.3) {
+            remoteActor.x += dx * lerpBlend;
+            remoteActor.y += dy * lerpBlend;
             remoteActor.moving = true;
-            remoteActor.walkFrame += dt * 9;
+            remoteActor.walkFrame += dt * 10;
             remoteActor.dir =
               Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
           } else {
             remoteActor.x = remoteActor.targetX;
             remoteActor.y = remoteActor.targetY;
-            remoteActor.moving = remote.moving;
-            if (remote.moving) remoteActor.walkFrame += dt * 7;
+            remoteActor.moving = remotePose === 'walk' || remote.moving;
+            if (remoteActor.moving) remoteActor.walkFrame += dt * 8;
             remoteActor.dir = remote.dir || remoteActor.dir;
           }
         }
@@ -1363,11 +1413,12 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
               isRemoteUser: true,
               isStaffShirt: remotePal.isStaffShirt,
               isAdminCoat: remotePal.isAdminCoat,
+              pose: actorSnapshot.pose,
               label,
             }),
         });
       }
-      // Clean up disconnected / stale interpolated actors
+      // Clean up disconnected / stale interpolated actors immediately
       for (const uid of Array.from(remoteActorsRef.current.keys())) {
         if (!activeRemoteUids.has(uid)) {
           remoteActorsRef.current.delete(uid);
@@ -1601,7 +1652,7 @@ export const StationCanvas: React.FC<StationCanvasProps> = ({
     }
     for (const remote of onlineUsersRef.current) {
       if (!remote || remote.uid === currentUserUidRef.current) continue;
-      if (remote.updatedAtMs && nowMs - remote.updatedAtMs > 120_000) continue;
+      if (remote.updatedAtMs && nowMs - remote.updatedAtMs > PRESENCE_TTL_MS) continue;
       if (onlineByDbMap.has(remote.uid) && !onlineByDbMap.get(remote.uid)) continue;
       const actor = remoteActorsRef.current.get(remote.uid);
       const rx = actor ? actor.x : remote.x;

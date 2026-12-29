@@ -298,7 +298,7 @@ service cloud.firestore {
 
     function isValidPresence(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'role', 'dialect', 'suitColor', 'x', 'y', 'dir', 'moving', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'role', 'dialect', 'suitColor', 'x', 'y', 'dir', 'moving', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'dialect', 'suitColor', 'x', 'y', 'z', 'dir', 'moving', 'pose', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
         && data.role is string && (data.role == 'user' || data.role == 'admin' || data.role == 'atmin')
@@ -306,8 +306,10 @@ service cloud.firestore {
         && data.suitColor is string && data.suitColor.size() <= 16
         && data.x is number && data.x >= 0 && data.x <= 600
         && data.y is number && data.y >= 0 && data.y <= 400
+        && (!('z' in data) || (data.z is number && data.z >= 0 && data.z <= 400))
         && data.dir is string && (data.dir == 'up' || data.dir == 'down' || data.dir == 'left' || data.dir == 'right')
         && data.moving is bool
+        && (!('pose' in data) || data.pose in ['idle', 'walk', 'interact'])
         && data.updatedAt is timestamp;
     }
 

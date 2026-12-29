@@ -262,13 +262,16 @@ export function formatFriendlyFirestoreError(err: unknown): string {
   return 'Gagal mengirim ke server. Silakan coba lagi.';
 }
 
-/** 2-minute TTL paired with a 30s login heartbeat + instant logout/pagehide offline delete */
+/** 2-minute TTL paired with a 30s login heartbeat for central /users.isOnline */
 export const ONLINE_TTL_MS = 2 * 60 * 1000;
+
+/** 45-second TTL paired with a 15s presence heartbeat + instant logout/pagehide offline delete */
+export const PRESENCE_TTL_MS = 45 * 1000;
 
 export function isPresenceOnline(entry: {updatedAtMs: number} | undefined, nowMs = Date.now()): boolean {
   if (!entry) return false;
   if (!entry.updatedAtMs) return true;
-  return nowMs - entry.updatedAtMs <= ONLINE_TTL_MS;
+  return nowMs - entry.updatedAtMs <= PRESENCE_TTL_MS;
 }
 
 /** Central database online check based on /users/{uid} fields (`isOnline` + `lastSeenAt` heartbeat) */

@@ -93,6 +93,7 @@ import type {
   LontaraFontConfig,
   MadingCategory,
   MadingPost,
+  PlayerPose,
   PresenceEntry,
   RoomId,
   StudioSnapshot,
@@ -465,13 +466,24 @@ export default function App() {
   const uiTitlesRef = useRef<UiTitles>({});
   const lontaraFontRef = useRef<LontaraFontConfig | null>(null);
   const lontaraMacaFontRef = useRef<LontaraFontConfig | null>(null);
-  const lastPresenceSentRef = useRef<{sig: string; at: number}>({sig: '', at: 0});
+  const lastPresenceSentRef = useRef<{sig: string; metaSig: string; at: number}>({
+    sig: '',
+    metaSig: '',
+    at: 0,
+  });
   const customizerOpenRef = useRef<boolean>(false);
   const isAtminRef = useRef<boolean>(false);
   const hasUnsavedGlobalRef = useRef<boolean>(false);
   const autoSyncedUidRef = useRef<string | null>(null);
   const mySubsLoadedForUidRef = useRef<string | null>(null);
-  const playerPosRef = useRef<{x: number; y: number; dir: Direction}>({x: 240, y: 147, dir: 'down'});
+  const playerPosRef = useRef<{x: number; y: number; z: number; dir: Direction; pose: PlayerPose}>({
+    x: 240,
+    y: 147,
+    z: 147,
+    dir: 'down',
+    pose: 'idle',
+  });
+  const presenceRemoteSigRef = useRef<string>('');
 
   // 3-tier role hierarchy:
   // atmin (super admin: full settings, theme, font, text edit, campaigns, event reset, role switch)
@@ -718,7 +730,7 @@ export default function App() {
         exitBeaconSentRef.current = false;
         idTokenRef.current = '';
         presenceWarnedRef.current = false;
-        lastPresenceSentRef.current = {sig: '', at: 0};
+        lastPresenceSentRef.current = {sig: '', metaSig: '', at: 0};
         setUserProfile(null);
         setMySubmissions([]);
         setAllSubmissions([]);
@@ -1000,22 +1012,49 @@ export default function App() {
           const dirRaw = d.dir;
           const dir: Direction =
             dirRaw === 'up' || dirRaw === 'down' || dirRaw === 'left' || dirRaw === 'right' ? dirRaw : 'down';
+          const yVal = Number(d.y);
+          const safeY = Number.isFinite(yVal) ? yVal : 147;
+          const zRaw = Number(d.z);
+          const safeZ = Number.isFinite(zRaw) ? zRaw : safeY;
+          const moving = Boolean(d.moving);
+          const poseRaw = d.pose;
+          const pose: PlayerPose =
+            poseRaw === 'interact' || poseRaw === 'walk' || poseRaw === 'idle'
+              ? poseRaw
+              : moving
+                ? 'walk'
+                : 'idle';
           return {
             uid,
             displayName: String(d.displayName || 'Kontributor'),
             role,
             suitColor: typeof d.suitColor === 'string' && d.suitColor.startsWith('#') ? d.suitColor : palette.suit,
             dialect: typeof d.dialect === 'string' ? d.dialect : '',
-            x: Number(d.x) || 240,
-            y: Number(d.y) || 147,
+            x: Number.isFinite(Number(d.x)) ? Number(d.x) : 240,
+            y: safeY,
+            z: safeZ,
             dir,
-            moving: Boolean(d.moving),
+            moving,
+            pose,
             updatedAtMs: tsToMs(d.updatedAt),
           };
         });
         presenceLoadedRef.current = true;
+        // Always update ref immediately so StationCanvas renders latest remote coordinates at 60fps
         onlineUsersRef.current = rows;
-        setOnlineUsers(rows);
+        // Avoid triggering full App re-renders when only our own high-frequency (x,z) coordinate echoed
+        const selfUid = auth.currentUser?.uid || '';
+        const structuralSig = rows
+          .map((r) =>
+            r.uid === selfUid
+              ? `${r.uid}:${r.displayName}:${r.role}:${r.dialect}`
+              : `${r.uid}:${r.displayName}:${r.role}:${r.dialect}:${r.x}:${r.z ?? r.y}:${r.dir}:${r.pose ?? ''}`,
+          )
+          .join('|');
+        if (structuralSig !== presenceRemoteSigRef.current) {
+          presenceRemoteSigRef.current = structuralSig;
+          setOnlineUsers(rows);
+        }
       },
       (error) => {
         console.warn('Presence listener error:', error);
@@ -1023,21 +1062,25 @@ export default function App() {
     );
     const pruneId = window.setInterval(() => {
       const now = Date.now();
-      setOnlineUsers((prev) => {
-        const next = prev.filter((p) => isPresenceOnline(p, now));
-        onlineUsersRef.current = next;
-        return next.length === prev.length ? prev : next;
-      });
-    }, 15_000);
+      const filtered = onlineUsersRef.current.filter((p) => isPresenceOnline(p, now));
+      if (filtered.length !== onlineUsersRef.current.length) {
+        onlineUsersRef.current = filtered;
+        setOnlineUsers(filtered);
+      }
+    }, 5_000);
     return () => {
       unsub();
       window.clearInterval(pruneId);
     };
   }, []);
 
-  // Broadcast own presence immediately on sign-in, and remove cleanly on logout / exit / close
+  // Broadcast own presence immediately on sign-in, throttled ~85ms while moving, and removed cleanly on logout/close
   const writeOwnPresence = useCallback(
-    (pos: {x: number; y: number; dir: Direction; moving: boolean}, force = false, overrideUser?: FirebaseUser) => {
+    (
+      pos: {x: number; y: number; z?: number; dir: Direction; moving: boolean; pose?: PlayerPose},
+      force = false,
+      overrideUser?: FirebaseUser,
+    ) => {
       if (isLeavingRef.current) return;
       const targetUser = overrideUser || firebaseUser;
       if (!targetUser) return;
@@ -1053,16 +1096,30 @@ export default function App() {
           60,
         ) || 'Kontributor';
       const dialect = (userProfile?.dialect || '').slice(0, 40);
-      const safeX = Math.max(0, Math.min(600, Math.round(pos.x)));
-      const safeY = Math.max(0, Math.min(400, Math.round(pos.y)));
-      const sig = `${displayName}|${role}|${dialect}|${safeX}|${safeY}|${pos.dir}|${pos.moving ? 1 : 0}`;
+      const safeX = Math.max(0, Math.min(600, Math.round(pos.x * 10) / 10));
+      const safeY = Math.max(0, Math.min(400, Math.round(pos.y * 10) / 10));
+      const safeZ = Math.max(
+        0,
+        Math.min(400, Math.round((typeof pos.z === 'number' && Number.isFinite(pos.z) ? pos.z : safeY) * 10) / 10),
+      );
+      const pose: PlayerPose = pos.pose || (pos.moving ? 'walk' : 'idle');
+      const moving = Boolean(pos.moving);
+      const metaSig = `${displayName}|${role}|${dialect}|${pos.dir}|${moving ? 1 : 0}|${pose}`;
+      const sig = `${metaSig}|${safeX}|${safeZ}`;
       const now = Date.now();
-      if (!force && sig === lastPresenceSentRef.current.sig && now - lastPresenceSentRef.current.at < 14_000) {
-        return;
-      }
-      lastPresenceSentRef.current = {sig, at: now};
+      const elapsed = now - lastPresenceSentRef.current.at;
 
-      // Optimistically reflect self as Online in UI right away before server ack
+      if (!force) {
+        // Dedupe unchanged state until next keepalive window
+        if (sig === lastPresenceSentRef.current.sig && elapsed < 14_000) return;
+        // Enforce ~75ms server write throttle when only coordinates changed
+        if (metaSig === lastPresenceSentRef.current.metaSig && elapsed < 75) return;
+      }
+      const hadSelf = onlineUsersRef.current.some((p) => p.uid === uid);
+      const metaChanged = metaSig !== lastPresenceSentRef.current.metaSig;
+      lastPresenceSentRef.current = {sig, metaSig, at: now};
+
+      // Optimistically update local presence ref immediately; only trigger React state when needed
       const optimisticEntry: PresenceEntry = {
         uid,
         displayName,
@@ -1071,15 +1128,17 @@ export default function App() {
         dialect,
         x: safeX,
         y: safeY,
+        z: safeZ,
         dir: pos.dir,
-        moving: Boolean(pos.moving),
+        moving,
+        pose,
         updatedAtMs: now,
       };
-      setOnlineUsers((prev) => {
-        const next = [optimisticEntry, ...prev.filter((p) => p.uid !== uid)];
-        onlineUsersRef.current = next;
-        return next;
-      });
+      const next = [optimisticEntry, ...onlineUsersRef.current.filter((p) => p.uid !== uid)];
+      onlineUsersRef.current = next;
+      if (force || !hadSelf || metaChanged) {
+        setOnlineUsers(next);
+      }
 
       void setDoc(doc(db, 'presence', uid), {
         uid,
@@ -1089,8 +1148,10 @@ export default function App() {
         dialect,
         x: safeX,
         y: safeY,
+        z: safeZ,
         dir: pos.dir,
-        moving: Boolean(pos.moving),
+        moving,
+        pose,
         updatedAt: serverTimestamp(),
       }).catch((err) => {
         console.warn('Gagal update presence:', err);
@@ -1455,12 +1516,16 @@ export default function App() {
     writeOwnPresence({...playerPosRef.current, moving: false}, true);
     writeUserOnlineFlag(uid, true);
 
-    // Keep presence & central users.isOnline alive every 30s while logged in (even when idle)
+    // Keep /presence alive every 15s (matching 45s TTL) and /users.isOnline every 30s while logged in
+    let heartbeatTick = 0;
     const heartbeatId = window.setInterval(() => {
+      heartbeatTick += 1;
       refreshIdToken();
       writeOwnPresence({...playerPosRef.current, moving: false}, true);
-      writeUserOnlineFlag(uid, true);
-    }, 30_000);
+      if (heartbeatTick % 2 === 0) {
+        writeUserOnlineFlag(uid, true);
+      }
+    }, 15_000);
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
@@ -1522,8 +1587,8 @@ export default function App() {
   }, [authReady, firebaseUser, writeOwnPresence, writeUserOnlineFlag, deleteTempChatThread, sendOfflineBeacon]);
 
   const handlePlayerMove = useCallback(
-    (pos: {x: number; y: number; dir: Direction; moving: boolean}) => {
-      playerPosRef.current = {x: pos.x, y: pos.y, dir: pos.dir};
+    (pos: {x: number; y: number; z: number; dir: Direction; moving: boolean; pose: PlayerPose}) => {
+      playerPosRef.current = {x: pos.x, y: pos.y, z: pos.z, dir: pos.dir, pose: pos.pose};
       writeOwnPresence(pos);
     },
     [writeOwnPresence],
@@ -2309,7 +2374,7 @@ export default function App() {
         ]);
       }
       idTokenRef.current = '';
-      lastPresenceSentRef.current = {sig: '', at: 0};
+      lastPresenceSentRef.current = {sig: '', metaSig: '', at: 0};
       await signOut(auth);
       setChatOpen(false);
       setChatSelectedThreadId(null);
@@ -4059,6 +4124,18 @@ export default function App() {
       currentUserUid={firebaseUser?.uid}
       currentUserRole={isAtmin ? 'atmin' : userProfile?.role || 'user'}
       currentUserLabel={userProfile?.displayName || firebaseUser?.displayName || undefined}
+      playerPose={
+        activeRoom ||
+        madingOpen ||
+        leaderboardOpen ||
+        glossaryOpen ||
+        uiSuggestionsOpen ||
+        chatOpen ||
+        rewardsOpen ||
+        usersModalOpen
+          ? 'interact'
+          : 'idle'
+      }
       onSelectRoom={handleSelectRoom}
       onNearEntityChange={setNearEntity}
       onNearBoardChange={setNearBoard}

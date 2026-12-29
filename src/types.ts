@@ -201,6 +201,8 @@ export interface LocalDraftMeta {
   isRevision?: boolean;
 }
 
+export type PlayerPose = 'idle' | 'walk' | 'interact';
+
 export interface PresenceEntry {
   uid: string;
   displayName: string;
@@ -209,8 +211,10 @@ export interface PresenceEntry {
   suitColor: string;
   x: number;
   y: number;
+  z?: number;
   dir: Direction;
   moving: boolean;
+  pose?: PlayerPose;
   updatedAtMs: number;
 }
 
